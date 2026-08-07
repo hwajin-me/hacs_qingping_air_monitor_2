@@ -96,6 +96,14 @@ async def test_add_alarm_form_accepts_selector_values(hass):
     flow.hass = hass
 
     result = await flow.async_step_add_alarm()
+    fields = {
+        str(key): value
+        for key, value in result["data_schema"].schema.items()
+    }
+    assert isinstance(fields["time"], selector.TimeSelector)
+    assert isinstance(fields["weekdays"], selector.SelectSelector)
+    assert fields["weekdays"].config["multiple"] is True
+    assert isinstance(fields["tone"], selector.SelectSelector)
     validated = result["data_schema"]({
         "time": "07:30:00",
         "weekdays": ["mon", "wed", "fri"],
@@ -153,6 +161,16 @@ async def test_reorder_and_delete_alarm_are_config_flow_only(hass):
     entry = SimpleNamespace(entry_id="entry-1", options={})
     flow = OptionsFlowHandler(entry)
     flow.hass = hass
+
+    update_form = await flow.async_step_update_alarm()
+    update_fields = {
+        str(key): value
+        for key, value in update_form["data_schema"].schema.items()
+    }
+    assert isinstance(update_fields["time"], selector.TimeSelector)
+    assert isinstance(update_fields["weekdays"], selector.SelectSelector)
+    assert update_fields["weekdays"].config["multiple"] is True
+    assert isinstance(update_fields["tone"], selector.SelectSelector)
 
     result = await flow.async_step_reorder_alarm()
     assert result["step_id"] == "reorder_alarm"
