@@ -25,9 +25,15 @@ def main() -> None:
     component = importlib.import_module(f"custom_components.{DOMAIN}")
     config_flow = importlib.import_module(f"custom_components.{DOMAIN}.config_flow")
     constants = importlib.import_module(f"custom_components.{DOMAIN}.const")
+    importlib.import_module(f"custom_components.{DOMAIN}.sensor")
+    importlib.import_module(f"custom_components.{DOMAIN}.switch")
 
     assert component.DOMAIN == DOMAIN
     assert constants.MODEL == "cgllc.airm.cgs2"
+    assert {platform.value for platform in constants.PLATFORMS} == {
+        "sensor",
+        "switch",
+    }
 
     schema = config_flow._connection_schema({})
     fields = {str(field) for field in schema.schema}

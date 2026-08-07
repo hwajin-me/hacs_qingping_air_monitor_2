@@ -13,9 +13,9 @@ from homeassistant.components.sensor import (
 )
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import (
-    CONCENTRATION_MICROGRAMS_PER_CUBIC_METER,
-    CONCENTRATION_PARTS_PER_MILLION,
     PERCENTAGE,
+    UnitOfDensity,
+    UnitOfRatio,
     UnitOfSoundPressure,
     UnitOfTemperature,
 )
@@ -26,7 +26,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from . import get_coordinator
 from .cgs2 import (
-    CGS2_ALARM_FIELDS,
+    CGS2_ALARM_SENSOR_FIELDS,
     CGS2_PROP_ALARMS,
     CGS2_PROP_CO2,
     CGS2_PROP_ETVOC,
@@ -70,7 +70,7 @@ SENSORS = (
         name="Carbon dioxide",
         property_key=CGS2_PROP_CO2,
         device_class=SensorDeviceClass.CO2,
-        native_unit_of_measurement=CONCENTRATION_PARTS_PER_MILLION,
+        native_unit_of_measurement=UnitOfRatio.PARTS_PER_MILLION,
         state_class=SensorStateClass.MEASUREMENT,
     ),
     QingpingSensorDescription(
@@ -78,7 +78,7 @@ SENSORS = (
         name="eTVOC",
         property_key=CGS2_PROP_ETVOC,
         device_class=SensorDeviceClass.VOLATILE_ORGANIC_COMPOUNDS,
-        native_unit_of_measurement=CONCENTRATION_MICROGRAMS_PER_CUBIC_METER,
+        native_unit_of_measurement=UnitOfDensity.MICROGRAMS_PER_CUBIC_METER,
         state_class=SensorStateClass.MEASUREMENT,
     ),
     QingpingSensorDescription(
@@ -86,7 +86,7 @@ SENSORS = (
         name="PM2.5",
         property_key=CGS2_PROP_PM25,
         device_class=SensorDeviceClass.PM25,
-        native_unit_of_measurement=CONCENTRATION_MICROGRAMS_PER_CUBIC_METER,
+        native_unit_of_measurement=UnitOfDensity.MICROGRAMS_PER_CUBIC_METER,
         state_class=SensorStateClass.MEASUREMENT,
     ),
     QingpingSensorDescription(
@@ -94,7 +94,7 @@ SENSORS = (
         name="PM10",
         property_key=CGS2_PROP_PM10,
         device_class=SensorDeviceClass.PM10,
-        native_unit_of_measurement=CONCENTRATION_MICROGRAMS_PER_CUBIC_METER,
+        native_unit_of_measurement=UnitOfDensity.MICROGRAMS_PER_CUBIC_METER,
         state_class=SensorStateClass.MEASUREMENT,
     ),
     QingpingSensorDescription(
@@ -138,7 +138,7 @@ async def async_setup_entry(
                     alarm_id=alarm.alarm_id,
                     field=field,
                 )
-                for field in CGS2_ALARM_FIELDS
+                for field in CGS2_ALARM_SENSOR_FIELDS
             )
         if new_entities:
             async_add_entities(new_entities)
@@ -204,10 +204,6 @@ class QingpingAlarmSensor(QingpingEntity, SensorEntity):
             f"{self._device_unique_id}_alarm_{alarm_id}_{field}")
         self._attr_name = (
             f"Alarm {alarm_id} {field.replace('_', ' ').title()}")
-        if field in ("enabled", "snooze"):
-            self._attr_device_class = SensorDeviceClass.ENUM
-            self._attr_options = ["off", "on"]
-
     @property
     def available(self) -> bool:
         """Return unavailable after this alarm is deleted."""
@@ -225,7 +221,5 @@ class QingpingAlarmSensor(QingpingEntity, SensorEntity):
             if alarm.alarm_id != self._alarm_id:
                 continue
             value = alarm.field_value(self._field)
-            if isinstance(value, bool):
-                return "on" if value else "off"
             return value
         return None

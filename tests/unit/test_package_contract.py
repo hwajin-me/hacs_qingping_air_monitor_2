@@ -23,7 +23,7 @@ def test_manifest_is_local_polling_only():
     assert "zeroconf" not in manifest
 
 
-def test_only_sensor_platform_is_shipped():
+def test_only_sensor_and_switch_platforms_are_shipped():
     platform_names = {
         path.stem
         for path in COMPONENT.glob("*.py")
@@ -37,7 +37,7 @@ def test_only_sensor_platform_is_shipped():
         }
     }
 
-    assert platform_names == {"sensor"}
+    assert platform_names == {"sensor", "switch"}
 
 
 def test_cloud_transport_code_is_not_shipped():

@@ -29,7 +29,11 @@ from the monitor; routed VLANs may require firewall or NAT configuration.
 - Sound noise decibel
 - PM2.5
 - PM10
-- Five derived sensors per alarm: enabled, snooze, time, tone, weekdays
+- Three derived sensors per alarm: time, tone, weekdays
+- Two locally controlled switches per alarm: enabled and snooze
+
+Weekdays are displayed as full English names, for example
+`Monday,Tuesday,Wednesday,Thursday,Friday`.
 
 ## Alarm Management
 

@@ -7,7 +7,7 @@ NAME = "Qingping Air Monitor 2"
 MODEL = "cgllc.airm.cgs2"
 MANUFACTURER = "Qingping"
 
-PLATFORMS = [Platform.SENSOR]
+PLATFORMS = [Platform.SENSOR, Platform.SWITCH]
 
 CONF_PULL_INTERVAL = "pull_interval"
 DEFAULT_PULL_INTERVAL = 30

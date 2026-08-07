@@ -27,12 +27,15 @@ CGS2_SENSOR_PROPS: set[tuple[int, int]] = {
     CGS2_PROP_ALARMS,
 }
 
-CGS2_ALARM_FIELDS: tuple[str, ...] = (
-    'enabled',
-    'snooze',
+CGS2_ALARM_SENSOR_FIELDS: tuple[str, ...] = (
     'time',
     'tone',
     'weekdays',
+)
+
+CGS2_ALARM_SWITCH_FIELDS: tuple[str, ...] = (
+    'enabled',
+    'snooze',
 )
 
 CGS2_TONE_NAMES: dict[str, str] = {
@@ -61,6 +64,16 @@ CGS2_WEEKDAY_ALIASES: dict[str, str] = {
     'friday': 'fri',
     'saturday': 'sat',
     'sunday': 'sun',
+}
+
+CGS2_WEEKDAY_NAMES: dict[str, str] = {
+    'mon': 'Monday',
+    'tue': 'Tuesday',
+    'wed': 'Wednesday',
+    'thu': 'Thursday',
+    'fri': 'Friday',
+    'sat': 'Saturday',
+    'sun': 'Sunday',
 }
 
 
@@ -102,7 +115,11 @@ class Cgs2Alarm:
             mask = int(self.weekdays_raw or '0')
         except ValueError:
             return self.weekdays_raw
-        return ','.join(day for bit, day in CGS2_WEEKDAYS if mask & bit)
+        return ','.join(
+            CGS2_WEEKDAY_NAMES[day]
+            for bit, day in CGS2_WEEKDAYS
+            if mask & bit
+        )
 
     def field_value(self, field: str) -> Any:
         if field == 'enabled':
