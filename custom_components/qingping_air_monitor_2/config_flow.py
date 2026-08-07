@@ -16,11 +16,22 @@ from homeassistant.helpers import selector
 from miio.exceptions import DeviceException
 
 from . import get_coordinator
-from .cgs2 import CGS2_PROP_ALARMS, parse_cgs2_alarms
+from .cgs2 import (
+    CGS2_PROP_ALARMS,
+    CGS2_TONE_NAMES,
+    CGS2_WEEKDAY_NAMES,
+    CGS2_WEEKDAYS,
+    Cgs2Alarm,
+    format_cgs2_alarms,
+    parse_cgs2_alarms,
+    remove_cgs2_alarm,
+    reorder_cgs2_alarm,
+)
 from .const import (
     ATTR_ALARM_ID,
     ATTR_ENABLED,
     ATTR_HOST,
+    ATTR_POSITION,
     ATTR_SNOOZE,
     ATTR_TIME,
     ATTR_TONE,
@@ -32,8 +43,9 @@ from .const import (
     MODEL,
     NAME,
     SERVICE_ADD_ALARM,
-    SERVICE_DELETE_ALARM,
     SERVICE_UPDATE_ALARM,
+    STEP_DELETE_ALARM,
+    STEP_REORDER_ALARM,
 )
 from .local_client import (
     QingpingDeviceInfo,
@@ -44,6 +56,27 @@ from .local_client import (
 TOKEN_VALIDATOR = vol.All(
     cv.string,
     vol.Match(r"^[0-9a-fA-F]{32}$"),
+)
+
+TIME_SELECTOR = selector.TimeSelector()
+WEEKDAYS_SELECTOR = selector.SelectSelector(
+    selector.SelectSelectorConfig(
+        options=[
+            {"value": day, "label": CGS2_WEEKDAY_NAMES[day]}
+            for _, day in CGS2_WEEKDAYS
+        ],
+        multiple=True,
+        mode=selector.SelectSelectorMode.DROPDOWN,
+    )
+)
+TONE_SELECTOR = selector.SelectSelector(
+    selector.SelectSelectorConfig(
+        options=[
+            {"value": name, "label": name}
+            for name in CGS2_TONE_NAMES.values()
+        ],
+        mode=selector.SelectSelectorMode.DROPDOWN,
+    )
 )
 
 
@@ -218,7 +251,8 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
             menu_options=[
                 SERVICE_ADD_ALARM,
                 SERVICE_UPDATE_ALARM,
-                SERVICE_DELETE_ALARM,
+                STEP_REORDER_ALARM,
+                STEP_DELETE_ALARM,
             ],
         )
 
@@ -226,11 +260,12 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
         self, user_input: dict[str, Any] | None = None
     ):
         schema = vol.Schema({
-            vol.Required(ATTR_TIME): cv.string,
+            vol.Required(ATTR_TIME): TIME_SELECTOR,
             vol.Optional(
-                ATTR_WEEKDAYS, default="mon,tue,wed,thu,fri"
-            ): cv.string,
-            vol.Optional(ATTR_TONE, default="beep"): cv.string,
+                ATTR_WEEKDAYS,
+                default=["mon", "tue", "wed", "thu", "fri"],
+            ): WEEKDAYS_SELECTOR,
+            vol.Optional(ATTR_TONE, default="Beep"): TONE_SELECTOR,
             vol.Optional(ATTR_ENABLED, default=True): cv.boolean,
             vol.Optional(ATTR_SNOOZE, default=False): cv.boolean,
         })
@@ -251,9 +286,9 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
             raise AbortFlow(reason="no_alarms")
         schema = vol.Schema({
             vol.Required(ATTR_ALARM_ID): vol.In(alarms),
-            vol.Optional(ATTR_TIME): cv.string,
-            vol.Optional(ATTR_WEEKDAYS): cv.string,
-            vol.Optional(ATTR_TONE): cv.string,
+            vol.Optional(ATTR_TIME): TIME_SELECTOR,
+            vol.Optional(ATTR_WEEKDAYS): WEEKDAYS_SELECTOR,
+            vol.Optional(ATTR_TONE): TONE_SELECTOR,
             vol.Optional(ATTR_ENABLED): cv.boolean,
             vol.Optional(ATTR_SNOOZE): cv.boolean,
         })
@@ -277,21 +312,89 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
         })
         if user_input is None:
             return self.async_show_form(
-                step_id=SERVICE_DELETE_ALARM,
+                step_id=STEP_DELETE_ALARM,
                 data_schema=schema,
                 last_step=True,
             )
-        return await self._async_call_alarm_service(
-            SERVICE_DELETE_ALARM, user_input, schema)
-
-    def _alarm_choices(self) -> dict[str, str]:
         coordinator = get_coordinator(
             self.hass, self._config_entry.entry_id)
+        alarms = parse_cgs2_alarms(
+            coordinator.data.get(CGS2_PROP_ALARMS, ""))
+        remaining = remove_cgs2_alarm(
+            alarms, alarm_id=user_input[ATTR_ALARM_ID])
+        return await self._async_write_alarm_list(
+            STEP_DELETE_ALARM, remaining, schema)
+
+    async def async_step_reorder_alarm(
+        self, user_input: dict[str, Any] | None = None
+    ):
+        alarms = self._alarms()
+        if len(alarms) < 2:
+            raise AbortFlow(reason="not_enough_alarms")
+        choices = self._alarm_choices(alarms)
+        schema = vol.Schema({
+            vol.Required(ATTR_ALARM_ID): vol.In(choices),
+            vol.Required(ATTR_POSITION): selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=[
+                        {
+                            "value": str(position),
+                            "label": f"Position {position}",
+                        }
+                        for position in range(1, len(alarms) + 1)
+                    ],
+                    mode=selector.SelectSelectorMode.DROPDOWN,
+                )
+            ),
+        })
+        if user_input is None:
+            return self.async_show_form(
+                step_id=STEP_REORDER_ALARM,
+                data_schema=schema,
+                last_step=True,
+            )
+        reordered = reorder_cgs2_alarm(
+            alarms,
+            user_input[ATTR_ALARM_ID],
+            user_input[ATTR_POSITION],
+        )
+        return await self._async_write_alarm_list(
+            STEP_REORDER_ALARM, reordered, schema)
+
+    def _alarms(self) -> list[Cgs2Alarm]:
+        coordinator = get_coordinator(self.hass, self._config_entry.entry_id)
+        return parse_cgs2_alarms(
+            coordinator.data.get(CGS2_PROP_ALARMS, ""))
+
+    def _alarm_choices(
+        self, alarms: list[Cgs2Alarm] | None = None
+    ) -> dict[str, str]:
+        alarms = self._alarms() if alarms is None else alarms
         return {
-            alarm.alarm_id: f"{alarm.time} · {alarm.weekdays}"
-            for alarm in parse_cgs2_alarms(
-                coordinator.data.get(CGS2_PROP_ALARMS, ""))
+            alarm.alarm_id: f"{position}. {alarm.time} · {alarm.weekdays}"
+            for position, alarm in enumerate(alarms, start=1)
         }
+
+    async def _async_write_alarm_list(
+        self,
+        step_id: str,
+        alarms: list[Cgs2Alarm],
+        schema: vol.Schema,
+    ):
+        coordinator = get_coordinator(
+            self.hass, self._config_entry.entry_id)
+        try:
+            await coordinator.async_set_property(
+                *CGS2_PROP_ALARMS, format_cgs2_alarms(alarms))
+        except Exception:  # pylint: disable=broad-exception-caught
+            return self.async_show_form(
+                step_id=step_id,
+                data_schema=schema,
+                errors={"base": "alarm_operation_failed"},
+                last_step=True,
+            )
+        return self.async_create_entry(
+            title="", data=dict(self._config_entry.options))
 
     async def _async_call_alarm_service(
         self,

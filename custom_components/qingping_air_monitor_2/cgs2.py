@@ -303,5 +303,26 @@ def remove_cgs2_alarm(
     ]
 
 
+def reorder_cgs2_alarm(
+    alarms: list[Cgs2Alarm], alarm_id: Any, position: Any
+) -> list[Cgs2Alarm]:
+    """Move one alarm to a one-based position while preserving the others."""
+    alarm_id_text = str(alarm_id)
+    try:
+        destination = int(position) - 1
+    except (TypeError, ValueError) as err:
+        raise ValueError(f'invalid alarm position: {position}') from err
+    if not 0 <= destination < len(alarms):
+        raise ValueError(f'invalid alarm position: {position}')
+
+    reordered = list(alarms)
+    for current, alarm in enumerate(reordered):
+        if alarm.alarm_id != alarm_id_text:
+            continue
+        reordered.insert(destination, reordered.pop(current))
+        return reordered
+    raise ValueError(f'alarm not found: {alarm_id}')
+
+
 def _raw_bool(value: Any) -> bool:
     return value in (True, 1, '1', 'true', 'True', 'on', 'On')

@@ -11,6 +11,7 @@ from homeassistant.const import CONF_HOST, CONF_TOKEN
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import ConfigEntryNotReady, HomeAssistantError
 import homeassistant.helpers.config_validation as cv
+from homeassistant.helpers import entity_registry as er
 from miio.exceptions import DeviceException
 
 from .cgs2 import (
@@ -22,7 +23,6 @@ from .cgs2 import (
     cgs2_weekdays_to_raw,
     format_cgs2_alarms,
     parse_cgs2_alarms,
-    remove_cgs2_alarm,
 )
 from .const import (
     ATTR_ALARM_ID,
@@ -35,7 +35,6 @@ from .const import (
     DOMAIN,
     PLATFORMS,
     SERVICE_ADD_ALARM,
-    SERVICE_DELETE_ALARM,
     SERVICE_UPDATE_ALARM,
 )
 from .coordinator import QingpingCoordinator
@@ -48,12 +47,6 @@ ALARM_ADD_SCHEMA = vol.Schema({
     vol.Optional(ATTR_TONE, default="beep"): cv.string,
     vol.Optional(ATTR_ENABLED, default=True): cv.boolean,
     vol.Optional(ATTR_SNOOZE, default=False): cv.boolean,
-})
-
-ALARM_DELETE_SCHEMA = vol.Schema({
-    vol.Optional(ATTR_HOST): cv.string,
-    vol.Optional(ATTR_ALARM_ID): cv.string,
-    vol.Optional(ATTR_TIME): cv.string,
 })
 
 ALARM_UPDATE_SCHEMA = vol.Schema({
@@ -77,18 +70,12 @@ async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
     async def update_alarm(call: ServiceCall) -> None:
         await _async_handle_alarm_service(hass, call.data, "update")
 
-    async def delete_alarm(call: ServiceCall) -> None:
-        await _async_handle_alarm_service(hass, call.data, "delete")
-
     if not hass.services.has_service(DOMAIN, SERVICE_ADD_ALARM):
         hass.services.async_register(
             DOMAIN, SERVICE_ADD_ALARM, add_alarm, schema=ALARM_ADD_SCHEMA)
         hass.services.async_register(
             DOMAIN, SERVICE_UPDATE_ALARM, update_alarm,
             schema=ALARM_UPDATE_SCHEMA)
-        hass.services.async_register(
-            DOMAIN, SERVICE_DELETE_ALARM, delete_alarm,
-            schema=ALARM_DELETE_SCHEMA)
     return True
 
 
@@ -117,6 +104,16 @@ async def async_setup_entry(
     )
     await coordinator.async_config_entry_first_refresh()
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
+
+    entity_registry = er.async_get(hass)
+    for registry_entry in er.async_entries_for_config_entry(
+        entity_registry, entry.entry_id
+    ):
+        if (
+            registry_entry.domain in {"button", "sensor"}
+            and registry_entry.unique_id.endswith("_delete")
+        ):
+            entity_registry.async_remove(registry_entry.entity_id)
 
     entry.async_on_unload(entry.add_update_listener(_async_reload_entry))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
@@ -182,17 +179,6 @@ async def _async_handle_alarm_service(
             enabled=data[ATTR_ENABLED],
             snooze=data[ATTR_SNOOZE],
         ))
-    elif action == "delete":
-        if data.get(ATTR_ALARM_ID) is None and data.get(ATTR_TIME) is None:
-            raise HomeAssistantError("alarm_id or time is required")
-        remaining = remove_cgs2_alarm(
-            alarms=alarms,
-            alarm_id=data.get(ATTR_ALARM_ID),
-            time=data.get(ATTR_TIME),
-        )
-        if len(remaining) == len(alarms):
-            raise HomeAssistantError("alarm not found")
-        alarms = remaining
     else:
         alarms = _update_alarm(alarms, data)
 

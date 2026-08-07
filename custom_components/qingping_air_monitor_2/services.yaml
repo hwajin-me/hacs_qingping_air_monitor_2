@@ -35,26 +35,6 @@ add_alarm:
       selector:
         boolean:
 
-delete_alarm:
-  name: Delete alarm
-  description: Delete an alarm from Qingping Air Monitor 2.
-  fields:
-    host:
-      name: IP address
-      description: Local device IP. Required when more than one monitor is configured.
-      selector:
-        text:
-    alarm_id:
-      name: Alarm ID
-      description: Alarm ID from the derived alarm sensors.
-      selector:
-        text:
-    time:
-      name: Time
-      description: Alarm time in HH:MM format.
-      selector:
-        time:
-
 update_alarm:
   name: Update alarm
   description: Update an alarm on Qingping Air Monitor 2.

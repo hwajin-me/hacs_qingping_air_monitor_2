@@ -33,7 +33,6 @@ from the monitor; routed VLANs may require firewall or NAT configuration.
 - Two locally controlled switches per alarm: enabled and snooze
 - One editable `time` entity per alarm
 - One editable ringtone `select` per alarm
-- One alarm deletion `button` per alarm
 
 Weekdays are displayed as full English names, for example
 `Monday,Tuesday,Wednesday,Thursday,Friday`.
@@ -47,11 +46,14 @@ playback action; the Mi Home plugin previews remote audio on the phone instead.
 
 ## Alarm Management
 
-Use **Configure → Manage alarms** on the integration entry, or call:
+Use **Configure → Manage alarms** on the integration entry to add, update,
+reorder, or delete alarms. Alarm deletion is available only in this config
+flow and is not exposed as an entity or service.
+
+Adding and updating are also available as services:
 
 - `qingping_air_monitor_2.add_alarm`
 - `qingping_air_monitor_2.update_alarm`
-- `qingping_air_monitor_2.delete_alarm`
 
 When multiple monitors are configured, provide `host` to target one local IP.
 

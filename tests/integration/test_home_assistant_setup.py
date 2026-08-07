@@ -21,8 +21,9 @@ pytestmark = pytest.mark.integration
 async def test_async_setup_registers_alarm_services(hass):
     assert await async_setup(hass, {}) is True
 
-    for service in ("add_alarm", "delete_alarm", "update_alarm"):
+    for service in ("add_alarm", "update_alarm"):
         assert hass.services.has_service(DOMAIN, service)
+    assert not hass.services.has_service(DOMAIN, "delete_alarm")
 
 
 async def test_config_entry_creates_local_coordinator_and_sensors(hass):
@@ -79,6 +80,13 @@ async def test_config_entry_creates_local_coordinator_and_sensors(hass):
             suggested_object_id=f"old_alarm_1_{field}",
             config_entry=entry,
         )
+    legacy_delete_button = entity_registry.async_get_or_create(
+        "button",
+        DOMAIN,
+        "aabbccddeeff_alarm_1_delete",
+        suggested_object_id="old_alarm_1_delete",
+        config_entry=entry,
+    )
 
     with patch(
         "custom_components.qingping_air_monitor_2.QingpingLocalClient",
@@ -91,12 +99,12 @@ async def test_config_entry_creates_local_coordinator_and_sensors(hass):
     switches = hass.states.async_all("switch")
     times = hass.states.async_all("time")
     selects = hass.states.async_all("select")
-    buttons = hass.states.async_all("button")
     assert len(states) == 8
     assert len(switches) == 2
     assert len(times) == 1
     assert len(selects) == 1
-    assert len(buttons) == 1
+    assert not hass.states.async_all("button")
+    assert entity_registry.async_get(legacy_delete_button.entity_id) is None
     for field in ("enabled", "snooze", "time", "tone"):
         assert entity_registry.async_get_entity_id(
             "sensor", DOMAIN, f"aabbccddeeff_alarm_1_{field}"
@@ -117,7 +125,6 @@ async def test_config_entry_creates_local_coordinator_and_sensors(hass):
     )
     time_entity_id = times[0].entity_id
     tone_entity_id = selects[0].entity_id
-    delete_entity_id = buttons[0].entity_id
     assert hass.states.get(enabled_entity_id).state == "on"
     assert hass.states.get(snooze_entity_id).state == "off"
     assert "Alarm 1 (08:10) Enabled" in (
@@ -160,7 +167,3 @@ async def test_config_entry_creates_local_coordinator_and_sensors(hass):
     assert clients[0].writes[-1] == (
         11, 1, "1,92000,,31,fdc366a5,1;")
     assert hass.states.get(tone_entity_id).state == "Beep"
-
-    await hass.services.async_call(
-        "button", "press", {"entity_id": delete_entity_id}, blocking=True)
-    assert clients[0].writes[-1] == (11, 1, "")

@@ -46,13 +46,14 @@
         "menu_options": {
           "add_alarm": "Add alarm",
           "update_alarm": "Update alarm",
+          "reorder_alarm": "Reorder alarms",
           "delete_alarm": "Delete alarm"
         }
       },
       "add_alarm": {
         "title": "Add alarm",
         "data": {
-          "time": "Time (HH:MM)",
+          "time": "Time",
           "weekdays": "Weekdays",
           "tone": "Tone",
           "enabled": "Enabled",
@@ -63,11 +64,18 @@
         "title": "Update alarm",
         "data": {
           "alarm_id": "Alarm",
-          "time": "New time (HH:MM)",
+          "time": "New time",
           "weekdays": "Weekdays",
           "tone": "Tone",
           "enabled": "Enabled",
           "snooze": "Snooze"
+        }
+      },
+      "reorder_alarm": {
+        "title": "Reorder alarms",
+        "data": {
+          "alarm_id": "Alarm",
+          "position": "New position"
         }
       },
       "delete_alarm": {
@@ -85,7 +93,8 @@
       "alarm_operation_failed": "The local alarm operation failed."
     },
     "abort": {
-      "no_alarms": "No alarms are configured on this monitor."
+      "no_alarms": "No alarms are configured on this monitor.",
+      "not_enough_alarms": "At least two alarms are required to change their order."
     }
   }
 }

@@ -37,7 +37,7 @@ def test_only_supported_entity_platforms_are_shipped():
         }
     }
 
-    assert platform_names == {"button", "select", "sensor", "switch", "time"}
+    assert platform_names == {"select", "sensor", "switch", "time"}
 
 
 def test_cloud_transport_code_is_not_shipped():
@@ -62,7 +62,7 @@ def test_alarm_services_are_declared_with_local_host():
     services = (COMPONENT / "services.yaml").read_text()
 
     assert "add_alarm:" in services
-    assert "delete_alarm:" in services
+    assert "delete_alarm:" not in services
     assert "update_alarm:" in services
     assert "host:" in services
     assert "did:" not in services

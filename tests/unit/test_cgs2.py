@@ -118,6 +118,34 @@ def test_remove_alarm_by_id_or_time():
     )] == ["1"]
 
 
+def test_reorder_alarm_moves_it_to_one_based_position():
+    cgs2 = _load_cgs2()
+    alarms = cgs2.parse_cgs2_alarms(
+        "1,70000,1,31,fdc366a5,;"
+        "2,80000,1,31,fdc366a5,;"
+        "3,90000,1,31,fdc366a5,;"
+    )
+
+    reordered = cgs2.reorder_cgs2_alarm(alarms, alarm_id="3", position="1")
+
+    assert [alarm.alarm_id for alarm in reordered] == ["3", "1", "2"]
+    assert [alarm.alarm_id for alarm in alarms] == ["1", "2", "3"]
+
+
+@pytest.mark.parametrize(
+    ("alarm_id", "position"),
+    [("missing", "1"), ("1", "0"), ("1", "4"), ("1", "invalid")],
+)
+def test_invalid_alarm_reorder_is_rejected(alarm_id, position):
+    cgs2 = _load_cgs2()
+    alarms = cgs2.parse_cgs2_alarms(
+        "1,70000,1,31,fdc366a5,;2,80000,1,31,fdc366a5,;"
+    )
+
+    with pytest.raises(ValueError):
+        cgs2.reorder_cgs2_alarm(alarms, alarm_id, position)
+
+
 @pytest.mark.parametrize("value", [None, 123, "", "invalid"])
 def test_invalid_alarm_list_values_are_safe(value):
     cgs2 = _load_cgs2()

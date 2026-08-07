@@ -8,7 +8,6 @@ MODEL = "cgllc.airm.cgs2"
 MANUFACTURER = "Qingping"
 
 PLATFORMS = [
-    Platform.BUTTON,
     Platform.SELECT,
     Platform.SENSOR,
     Platform.SWITCH,
@@ -21,7 +20,10 @@ MIN_PULL_INTERVAL = 10
 
 SERVICE_ADD_ALARM = "add_alarm"
 SERVICE_UPDATE_ALARM = "update_alarm"
-SERVICE_DELETE_ALARM = "delete_alarm"
+STEP_DELETE_ALARM = "delete_alarm"
+STEP_REORDER_ALARM = "reorder_alarm"
+
+ATTR_POSITION = "position"
 
 ATTR_HOST = "host"
 ATTR_ALARM_ID = "alarm_id"
