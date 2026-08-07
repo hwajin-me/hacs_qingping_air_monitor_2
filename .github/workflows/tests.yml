@@ -36,3 +36,21 @@ jobs:
         env:
           PYTHONPATH: "."
         run: "pytest tests/unit tests/integration -m 'not live_device' -q"
+
+  docker:
+    name: "Docker integration"
+    runs-on: "ubuntu-latest"
+    steps:
+      - name: "Checkout the repository"
+        uses: "actions/checkout@v6.0.2"
+
+      - name: "Run Home Assistant container test"
+        run: "tests/docker/run_integration_test.sh"
+
+      - name: "Show Home Assistant logs"
+        if: failure()
+        run: "docker compose -f tests/docker/docker-compose.yml logs --no-color homeassistant"
+
+      - name: "Stop Home Assistant"
+        if: always()
+        run: "docker compose -f tests/docker/docker-compose.yml down"

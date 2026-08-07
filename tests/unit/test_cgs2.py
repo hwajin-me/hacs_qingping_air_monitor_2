@@ -108,9 +108,27 @@ def test_invalid_alarm_list_values_are_safe(value):
     assert cgs2.parse_cgs2_alarms(value) == []
 
 
-@pytest.mark.parametrize("value", ["24:00", "08:60", "invalid:time"])
+@pytest.mark.parametrize(
+    "value",
+    ["24:00", "08:60", "08:10:60", "invalid", "invalid:time", "246000"],
+)
 def test_invalid_alarm_times_are_rejected(value):
     cgs2 = _load_cgs2()
 
     with pytest.raises(ValueError):
         cgs2.cgs2_time_to_raw(value)
+
+
+def test_raw_alarm_time_is_validated_and_normalized():
+    cgs2 = _load_cgs2()
+
+    assert cgs2.cgs2_time_to_raw(81000) == "81000"
+    assert cgs2.cgs2_time_to_raw("08:10:30") == "81030"
+
+
+@pytest.mark.parametrize("value", [128, "255", "monday,noday"])
+def test_invalid_alarm_weekdays_are_rejected(value):
+    cgs2 = _load_cgs2()
+
+    with pytest.raises(ValueError):
+        cgs2.cgs2_weekdays_to_raw(value)

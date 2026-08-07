@@ -1,0 +1,29 @@
+name: qingping-air-monitor-2-test
+
+services:
+  homeassistant:
+    container_name: qingping-air-monitor-2-test
+    image: ghcr.io/home-assistant/home-assistant:stable
+    volumes:
+      - ./homeassistant/config:/config
+      - ../../custom_components/qingping_air_monitor_2:/config/custom_components/qingping_air_monitor_2:ro
+      - ./verify_component.py:/docker-test/verify_component.py:ro
+      - /etc/localtime:/etc/localtime:ro
+    environment:
+      TZ: Asia/Seoul
+    restart: unless-stopped
+    network_mode: bridge
+    ports:
+      - "${HA_TEST_PORT:-8125}:8123"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - >-
+          import urllib.request;
+          urllib.request.urlopen('http://127.0.0.1:8123/', timeout=5)
+      interval: 5s
+      timeout: 5s
+      retries: 36
+      start_period: 20s

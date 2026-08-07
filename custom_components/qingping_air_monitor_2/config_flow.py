@@ -12,6 +12,7 @@ from homeassistant.const import CONF_HOST, CONF_NAME, CONF_TOKEN
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.data_entry_flow import AbortFlow
 import homeassistant.helpers.config_validation as cv
+from homeassistant.helpers import selector
 from miio.exceptions import DeviceException
 
 from . import get_coordinator
@@ -50,18 +51,33 @@ def _connection_schema(defaults: dict[str, Any]) -> vol.Schema:
     return vol.Schema({
         vol.Required(
             CONF_NAME, default=defaults.get(CONF_NAME, NAME)
-        ): cv.string,
+        ): selector.TextSelector(),
         vol.Required(
-            CONF_HOST, default=defaults.get(CONF_HOST, vol.UNDEFINED)
-        ): cv.string,
+            CONF_HOST, default=defaults.get(CONF_HOST, "")
+        ): selector.TextSelector(),
         vol.Required(
-            CONF_TOKEN, default=defaults.get(CONF_TOKEN, vol.UNDEFINED)
-        ): TOKEN_VALIDATOR,
+            CONF_TOKEN, default=defaults.get(CONF_TOKEN, "")
+        ): selector.TextSelector(selector.TextSelectorConfig(
+            type=selector.TextSelectorType.PASSWORD,
+        )),
         vol.Required(
             CONF_PULL_INTERVAL,
             default=defaults.get(CONF_PULL_INTERVAL, DEFAULT_PULL_INTERVAL),
-        ): vol.All(cv.positive_int, vol.Range(min=MIN_PULL_INTERVAL)),
+        ): selector.NumberSelector(selector.NumberSelectorConfig(
+            min=MIN_PULL_INTERVAL,
+            max=3600,
+            step=1,
+            mode=selector.NumberSelectorMode.BOX,
+        )),
     })
+
+
+def _has_valid_token(data: dict[str, Any]) -> bool:
+    try:
+        TOKEN_VALIDATOR(data.get(CONF_TOKEN, ""))
+    except vol.Invalid:
+        return False
+    return True
 
 
 async def _async_validate_connection(
@@ -89,13 +105,17 @@ class QingpingAirMonitor2ConfigFlow(
         """Validate local connectivity and create an entry."""
         errors: dict[str, str] = {}
         if user_input is not None:
-            try:
-                info = await _async_validate_connection(self.hass, user_input)
-            except UnsupportedDeviceError:
-                errors["base"] = "unsupported_device"
-            except DeviceException:
-                errors["base"] = "cannot_connect"
+            if not _has_valid_token(user_input):
+                errors[CONF_TOKEN] = "invalid_token"
             else:
+                try:
+                    info = await _async_validate_connection(
+                        self.hass, user_input)
+                except UnsupportedDeviceError:
+                    errors["base"] = "unsupported_device"
+                except DeviceException:
+                    errors["base"] = "cannot_connect"
+            if not errors:
                 unique_id = info.mac_address.replace(":", "")
                 if not unique_id:
                     unique_id = user_input[CONF_HOST]
@@ -107,7 +127,8 @@ class QingpingAirMonitor2ConfigFlow(
                     data={
                         CONF_HOST: user_input[CONF_HOST],
                         CONF_TOKEN: user_input[CONF_TOKEN],
-                        CONF_PULL_INTERVAL: user_input[CONF_PULL_INTERVAL],
+                        CONF_PULL_INTERVAL:
+                            int(user_input[CONF_PULL_INTERVAL]),
                         "model": MODEL,
                         "mac_address": info.mac_address,
                     },
@@ -152,13 +173,17 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
         }
         errors: dict[str, str] = {}
         if user_input is not None:
-            try:
-                info = await _async_validate_connection(self.hass, user_input)
-            except UnsupportedDeviceError:
-                errors["base"] = "unsupported_device"
-            except DeviceException:
-                errors["base"] = "cannot_connect"
+            if not _has_valid_token(user_input):
+                errors[CONF_TOKEN] = "invalid_token"
             else:
+                try:
+                    info = await _async_validate_connection(
+                        self.hass, user_input)
+                except UnsupportedDeviceError:
+                    errors["base"] = "unsupported_device"
+                except DeviceException:
+                    errors["base"] = "cannot_connect"
+            if not errors:
                 unique_id = info.mac_address.replace(":", "")
                 if (
                     self._config_entry.unique_id
@@ -174,7 +199,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                             CONF_HOST: user_input[CONF_HOST],
                             CONF_TOKEN: user_input[CONF_TOKEN],
                             CONF_PULL_INTERVAL:
-                                user_input[CONF_PULL_INTERVAL],
+                                int(user_input[CONF_PULL_INTERVAL]),
                         },
                     )
             defaults = user_input

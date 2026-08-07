@@ -3,46 +3,38 @@
 import os
 
 import pytest
-from miio import Device
+
+from custom_components.qingping_air_monitor_2.cgs2 import (
+    CGS2_PROP_ALARMS,
+    CGS2_SENSOR_PROPS,
+    format_cgs2_alarms,
+    parse_cgs2_alarms,
+)
+from custom_components.qingping_air_monitor_2.local_client import (
+    QingpingLocalClient,
+)
 
 pytestmark = [pytest.mark.integration, pytest.mark.live_device]
 
-PROPERTIES = (
-    (3, 1),
-    (3, 4),
-    (3, 5),
-    (3, 7),
-    (3, 8),
-    (3, 9),
-    (10, 2),
-    (11, 1),
-)
 
-
-def test_read_all_supported_properties_from_live_device(socket_enabled):
+async def test_read_all_supported_properties_from_live_device(
+    hass, socket_enabled
+):
     host = os.getenv("QINGPING_DEVICE_HOST")
     token = os.getenv("QINGPING_DEVICE_TOKEN")
     if not host or not token:
         pytest.skip(
             "QINGPING_DEVICE_HOST and QINGPING_DEVICE_TOKEN are required")
-    device = Device(
-        ip=host,
-        token=token,
-        model="cgllc.airm.cgs2",
-        timeout=8,
+    assert len(token) == 32 and all(
+        character in "0123456789abcdefABCDEF" for character in token
     )
+    client = QingpingLocalClient(hass, host, token)
 
-    info = device.info()
+    info = await client.async_info()
     assert info.model == "cgllc.airm.cgs2"
-    result = device.send("get_properties", [
-        {"did": "miot", "siid": siid, "piid": piid}
-        for siid, piid in PROPERTIES
-    ])
+    values = await client.async_get_properties()
 
-    returned = {
-        (item["siid"], item["piid"]): item
-        for item in result
-    }
-    assert set(returned) == set(PROPERTIES)
-    assert all(item.get("code") == 0 for item in returned.values())
-    assert isinstance(returned[(11, 1)].get("value"), str)
+    assert set(values) == CGS2_SENSOR_PROPS
+    alarm_value = values[CGS2_PROP_ALARMS]
+    assert isinstance(alarm_value, str)
+    assert format_cgs2_alarms(parse_cgs2_alarms(alarm_value)) == alarm_value

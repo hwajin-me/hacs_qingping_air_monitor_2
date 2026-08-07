@@ -54,3 +54,14 @@ data:
 
 The local host/token flow follows the same approach documented by
 [Xiaomi Miot for Home Assistant](https://github.com/al-one/hass-xiaomi-miot).
+
+## Docker Integration Test
+
+Run Home Assistant Container and the integration checks on port `8125`:
+
+```sh
+tests/docker/run_integration_test.sh
+```
+
+See [`tests/docker/README.md`](tests/docker/README.md) for logs, cleanup, and
+custom port instructions.

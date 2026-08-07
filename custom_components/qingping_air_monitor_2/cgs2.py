@@ -175,33 +175,60 @@ def format_cgs2_alarms(alarms: list[Cgs2Alarm]) -> str:
 
 def cgs2_time_to_raw(value: Any) -> str:
     """Convert HH:MM or MIoT HHMMSS alarm time into raw string."""
-    if isinstance(value, int):
-        return str(value)
     text = str(value).strip()
-    if ':' not in text:
-        return text
-    hour_text, minute_text, *_ = text.split(':')
-    hour = int(hour_text)
-    minute = int(minute_text)
-    if not 0 <= hour <= 23 or not 0 <= minute <= 59:
+    if ':' in text:
+        parts = text.split(':')
+        if len(parts) not in (2, 3) or not all(parts):
+            raise ValueError(f'invalid alarm time: {value}')
+        try:
+            hour, minute = (int(part) for part in parts[:2])
+            second = int(parts[2]) if len(parts) == 3 else 0
+        except ValueError as err:
+            raise ValueError(f'invalid alarm time: {value}') from err
+    else:
+        if not text.isdigit():
+            raise ValueError(f'invalid alarm time: {value}')
+        raw_value = int(text)
+        hour = raw_value // 10000
+        minute = (raw_value % 10000) // 100
+        second = raw_value % 100
+    if (
+        not 0 <= hour <= 23
+        or not 0 <= minute <= 59
+        or not 0 <= second <= 59
+    ):
         raise ValueError(f'invalid alarm time: {value}')
-    return f'{hour * 10000 + minute * 100}'
+    return str(hour * 10000 + minute * 100 + second)
 
 
 def cgs2_weekdays_to_raw(value: Any) -> str:
     """Convert weekday list/string or bitmask into raw bitmask string."""
+    mask: int | None = None
     if isinstance(value, int):
-        return str(value)
-    if isinstance(value, list):
+        mask = value
+    elif isinstance(value, list):
         days = value
     else:
         text = str(value).strip()
         if text.isdigit():
-            return text
-        days = [item.strip() for item in text.split(',')]
+            mask = int(text)
+        else:
+            days = [item.strip() for item in text.split(',') if item.strip()]
+    if mask is not None:
+        if not 0 <= mask <= 127:
+            raise ValueError(f'invalid weekday mask: {value}')
+        return str(mask)
     day_set = {
-        CGS2_WEEKDAY_ALIASES.get(str(day).lower(), str(day).lower())
-        for day in days if str(day).strip()}
+        CGS2_WEEKDAY_ALIASES.get(
+            str(day).strip().lower(), str(day).strip().lower()
+        )
+        for day in days
+    }
+    valid_days = {day for _, day in CGS2_WEEKDAYS}
+    unknown_days = day_set - valid_days
+    if unknown_days:
+        raise ValueError(
+            f"invalid weekdays: {', '.join(sorted(unknown_days))}")
     mask = 0
     for bit, day in CGS2_WEEKDAYS:
         if day in day_set:

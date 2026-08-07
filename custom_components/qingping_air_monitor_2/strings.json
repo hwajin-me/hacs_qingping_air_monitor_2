@@ -1,0 +1,91 @@
+{
+  "config": {
+    "flow_title": "Qingping Air Monitor 2",
+    "step": {
+      "user": {
+        "title": "Local connection",
+        "description": "Connect directly to Qingping Air Monitor 2 over the local network. Xiaomi Cloud is never used.",
+        "data": {
+          "name": "Name",
+          "host": "IP address",
+          "token": "32-character miIO token",
+          "pull_interval": "Pull interval (seconds)"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Could not connect locally. Check the IP address, token, and UDP port 54321.",
+      "invalid_token": "The token must contain exactly 32 hexadecimal characters.",
+      "unsupported_device": "The device is not a Qingping Air Monitor 2 (cgllc.airm.cgs2)."
+    },
+    "abort": {
+      "already_configured": "This Qingping Air Monitor 2 is already configured."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Qingping Air Monitor 2",
+        "menu_options": {
+          "connection": "Local connection",
+          "alarms": "Manage alarms"
+        }
+      },
+      "connection": {
+        "title": "Local connection",
+        "description": "Changes are validated directly against the monitor before they are saved.",
+        "data": {
+          "name": "Name",
+          "host": "IP address",
+          "token": "32-character miIO token",
+          "pull_interval": "Pull interval (seconds)"
+        }
+      },
+      "alarms": {
+        "title": "Manage alarms",
+        "menu_options": {
+          "add_alarm": "Add alarm",
+          "update_alarm": "Update alarm",
+          "delete_alarm": "Delete alarm"
+        }
+      },
+      "add_alarm": {
+        "title": "Add alarm",
+        "data": {
+          "time": "Time (HH:MM)",
+          "weekdays": "Weekdays",
+          "tone": "Tone",
+          "enabled": "Enabled",
+          "snooze": "Snooze"
+        }
+      },
+      "update_alarm": {
+        "title": "Update alarm",
+        "data": {
+          "alarm_id": "Alarm",
+          "time": "New time (HH:MM)",
+          "weekdays": "Weekdays",
+          "tone": "Tone",
+          "enabled": "Enabled",
+          "snooze": "Snooze"
+        }
+      },
+      "delete_alarm": {
+        "title": "Delete alarm",
+        "data": {
+          "alarm_id": "Alarm"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Could not connect locally. Check the IP address and token.",
+      "invalid_token": "The token must contain exactly 32 hexadecimal characters.",
+      "unsupported_device": "The device is not a Qingping Air Monitor 2 (cgllc.airm.cgs2).",
+      "wrong_device": "The new connection points to a different physical device.",
+      "alarm_operation_failed": "The local alarm operation failed."
+    },
+    "abort": {
+      "no_alarms": "No alarms are configured on this monitor."
+    }
+  }
+}

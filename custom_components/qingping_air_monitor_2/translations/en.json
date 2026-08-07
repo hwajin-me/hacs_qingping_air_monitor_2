@@ -15,6 +15,7 @@
     },
     "error": {
       "cannot_connect": "Could not connect locally. Check the IP address, token, and UDP port 54321.",
+      "invalid_token": "The token must contain exactly 32 hexadecimal characters.",
       "unsupported_device": "The device is not a Qingping Air Monitor 2 (cgllc.airm.cgs2)."
     },
     "abort": {
@@ -78,6 +79,7 @@
     },
     "error": {
       "cannot_connect": "Could not connect locally. Check the IP address and token.",
+      "invalid_token": "The token must contain exactly 32 hexadecimal characters.",
       "unsupported_device": "The device is not a Qingping Air Monitor 2 (cgllc.airm.cgs2).",
       "wrong_device": "The new connection points to a different physical device.",
       "alarm_operation_failed": "The local alarm operation failed."

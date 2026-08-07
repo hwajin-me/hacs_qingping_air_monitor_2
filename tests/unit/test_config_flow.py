@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from homeassistant.const import CONF_HOST, CONF_NAME, CONF_TOKEN
+from homeassistant.config_entries import SOURCE_USER
 from homeassistant.data_entry_flow import FlowResultType
 
 from custom_components.qingping_air_monitor_2.config_flow import (
@@ -37,6 +38,16 @@ async def test_initial_flow_only_requests_local_connection(hass):
         CONF_TOKEN,
         CONF_PULL_INTERVAL,
     }
+
+
+async def test_home_assistant_flow_manager_loads_config_flow(hass):
+    result = await hass.config_entries.flow.async_init(
+        "qingping_air_monitor_2",
+        context={"source": SOURCE_USER},
+    )
+
+    assert result["type"] == FlowResultType.FORM
+    assert result["step_id"] == "user"
 
 
 def test_connection_schema_defaults_to_30_second_polling():
@@ -83,3 +94,5 @@ def test_translations_contain_no_cloud_login_steps():
     assert set(translations["config"]["step"]) == {"user"}
     assert "oauth" not in text
     assert "account region" not in text
+    strings = json.loads((path.parents[1] / "strings.json").read_text())
+    assert strings == translations
