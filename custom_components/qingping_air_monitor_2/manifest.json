@@ -1,5 +1,5 @@
 {
-  "domain": "qingping_air_monitor_2",
+  "domain": "qingping",
   "name": "Qingping Air Monitor 2",
   "codeowners": [],
   "config_flow": true,
@@ -13,5 +13,5 @@
   "requirements": [
     "python-miio==0.5.12"
   ],
-  "version": "0.1.3"
+  "version": "0.1.4"
 }

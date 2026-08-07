@@ -88,7 +88,7 @@ class QingpingAlarmSwitch(
         device_unique_id = coordinator.device_info.mac_address.replace(":", "")
         self._attr_unique_id = (
             f"{device_unique_id}_alarm_{alarm_id}_{field}")
-        self._attr_name = f"Alarm {alarm_id} {field.title()}"
+        self._attr_name = self._display_name()
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, device_unique_id)},
             manufacturer=MANUFACTURER,
@@ -117,6 +117,19 @@ class QingpingAlarmSwitch(
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Disable this alarm field through local MIoT."""
         await self._async_set_state(False)
+
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        self._attr_name = self._display_name()
+        self.__dict__.pop("name", None)
+        super()._handle_coordinator_update()
+
+    def _display_name(self) -> str:
+        alarm = self._alarm()
+        alarm_time = alarm.time if alarm else "--:--"
+        return (
+            f"Alarm {self._alarm_id} ({alarm_time}) {self._field.title()}"
+        )
 
     def _alarm(self) -> Cgs2Alarm | None:
         for alarm in parse_cgs2_alarms(

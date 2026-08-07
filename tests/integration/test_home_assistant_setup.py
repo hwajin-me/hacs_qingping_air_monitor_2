@@ -71,7 +71,7 @@ async def test_config_entry_creates_local_coordinator_and_sensors(hass):
     )
     entry.add_to_hass(hass)
     entity_registry = er.async_get(hass)
-    for field in ("enabled", "snooze"):
+    for field in ("enabled", "snooze", "time", "tone"):
         entity_registry.async_get_or_create(
             "sensor",
             DOMAIN,
@@ -89,14 +89,19 @@ async def test_config_entry_creates_local_coordinator_and_sensors(hass):
 
     states = hass.states.async_all("sensor")
     switches = hass.states.async_all("switch")
-    assert len(states) == 10
+    times = hass.states.async_all("time")
+    selects = hass.states.async_all("select")
+    buttons = hass.states.async_all("button")
+    assert len(states) == 8
     assert len(switches) == 2
-    for field in ("enabled", "snooze"):
+    assert len(times) == 1
+    assert len(selects) == 1
+    assert len(buttons) == 1
+    for field in ("enabled", "snooze", "time", "tone"):
         assert entity_registry.async_get_entity_id(
             "sensor", DOMAIN, f"aabbccddeeff_alarm_1_{field}"
         ) is None
     assert any(state.state == "23.4" for state in states)
-    assert any(state.state == "08:10" for state in states)
     assert any(
         state.state == "Monday,Tuesday,Wednesday,Thursday,Friday"
         for state in states
@@ -104,14 +109,22 @@ async def test_config_entry_creates_local_coordinator_and_sensors(hass):
 
     enabled_entity_id = next(
         state.entity_id for state in switches
-        if state.entity_id.endswith("alarm_1_enabled")
+        if state.entity_id.endswith("enabled")
     )
     snooze_entity_id = next(
         state.entity_id for state in switches
-        if state.entity_id.endswith("alarm_1_snooze")
+        if state.entity_id.endswith("snooze")
     )
+    time_entity_id = times[0].entity_id
+    tone_entity_id = selects[0].entity_id
+    delete_entity_id = buttons[0].entity_id
     assert hass.states.get(enabled_entity_id).state == "on"
     assert hass.states.get(snooze_entity_id).state == "off"
+    assert "Alarm 1 (08:10) Enabled" in (
+        hass.states.get(enabled_entity_id).attributes["friendly_name"]
+    )
+    assert hass.states.get(time_entity_id).state == "08:10:00"
+    assert hass.states.get(tone_entity_id).state == "Lively Piano"
 
     await hass.services.async_call(
         "switch", "turn_off", {"entity_id": enabled_entity_id}, blocking=True)
@@ -124,3 +137,30 @@ async def test_config_entry_creates_local_coordinator_and_sensors(hass):
     assert clients[0].writes[-1] == (
         11, 1, "1,81000,,31,6e70b659,1;")
     assert hass.states.get(snooze_entity_id).state == "on"
+
+    await hass.services.async_call(
+        "time",
+        "set_value",
+        {"entity_id": time_entity_id, "time": "09:20:00"},
+        blocking=True,
+    )
+    assert clients[0].writes[-1] == (
+        11, 1, "1,92000,,31,6e70b659,1;")
+    assert hass.states.get(time_entity_id).state == "09:20:00"
+    assert "Alarm 1 (09:20) Enabled" in (
+        hass.states.get(enabled_entity_id).attributes["friendly_name"]
+    )
+
+    await hass.services.async_call(
+        "select",
+        "select_option",
+        {"entity_id": tone_entity_id, "option": "Beep"},
+        blocking=True,
+    )
+    assert clients[0].writes[-1] == (
+        11, 1, "1,92000,,31,fdc366a5,1;")
+    assert hass.states.get(tone_entity_id).state == "Beep"
+
+    await hass.services.async_call(
+        "button", "press", {"entity_id": delete_entity_id}, blocking=True)
+    assert clients[0].writes[-1] == (11, 1, "")

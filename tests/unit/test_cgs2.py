@@ -52,7 +52,8 @@ def test_parse_alarm_list_exposes_all_fields():
     assert alarms[0].time == "07:30"
     assert alarms[0].enabled is False
     assert alarms[0].weekdays == "Monday,Tuesday,Wednesday,Thursday,Friday"
-    assert alarms[1].field_value("tone") == "Beep"
+    assert alarms[0].field_value("tone") == "Beep"
+    assert alarms[1].field_value("tone") == "Lively Piano"
     assert alarms[2].snooze is True
 
 
@@ -64,6 +65,22 @@ def test_alarm_round_trip_preserves_wire_format():
     )
 
     assert cgs2.format_cgs2_alarms(cgs2.parse_cgs2_alarms(raw)) == raw
+
+
+def test_official_ringtone_names_map_to_wire_hashes():
+    cgs2 = _load_cgs2()
+
+    assert cgs2.CGS2_TONE_NAMES == {
+        "1d019fd6": "Exotic Guitar",
+        "6e70b659": "Lively Piano",
+        "8f004886": "Story Piano",
+        "fdc366a5": "Beep",
+        "ea2d4c02": "Cuckoo",
+        "0961bb77": "Digital Ringtone",
+        "ba2c2c8c": "Digital Ringtone 2",
+        "791bacb3": "Telephone Ringtone",
+    }
+    assert cgs2.CGS2_TONE_VALUES["beep"] == "fdc366a5"
 
 
 def test_build_alarm_uses_first_available_id_and_normalizes_inputs():

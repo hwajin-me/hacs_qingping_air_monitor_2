@@ -28,8 +28,6 @@ CGS2_SENSOR_PROPS: set[tuple[int, int]] = {
 }
 
 CGS2_ALARM_SENSOR_FIELDS: tuple[str, ...] = (
-    'time',
-    'tone',
     'weekdays',
 )
 
@@ -39,11 +37,19 @@ CGS2_ALARM_SWITCH_FIELDS: tuple[str, ...] = (
 )
 
 CGS2_TONE_NAMES: dict[str, str] = {
-    '6e70b659': 'Beep',
+    '1d019fd6': 'Exotic Guitar',
+    '6e70b659': 'Lively Piano',
+    '8f004886': 'Story Piano',
+    'fdc366a5': 'Beep',
+    'ea2d4c02': 'Cuckoo',
+    '0961bb77': 'Digital Ringtone',
+    'ba2c2c8c': 'Digital Ringtone 2',
+    '791bacb3': 'Telephone Ringtone',
 }
 
 CGS2_TONE_VALUES: dict[str, str] = {
-    'beep': '6e70b659',
+    name.lower(): value
+    for value, name in CGS2_TONE_NAMES.items()
 }
 
 CGS2_WEEKDAYS: tuple[tuple[int, str], ...] = (

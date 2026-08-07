@@ -29,11 +29,21 @@ from the monitor; routed VLANs may require firewall or NAT configuration.
 - Sound noise decibel
 - PM2.5
 - PM10
-- Three derived sensors per alarm: time, tone, weekdays
+- One weekday sensor per alarm
 - Two locally controlled switches per alarm: enabled and snooze
+- One editable `time` entity per alarm
+- One editable ringtone `select` per alarm
+- One alarm deletion `button` per alarm
 
 Weekdays are displayed as full English names, for example
 `Monday,Tuesday,Wednesday,Thursday,Friday`.
+Alarm switch names include their current time, for example
+`Alarm 1 (08:10) Enabled`.
+
+The ringtone selector provides Exotic Guitar, Lively Piano, Story Piano, Beep,
+Cuckoo, Digital Ringtone, Digital Ringtone 2, and Telephone Ringtone. Ringtone
+preview is not exposed because the device's local MIoT specification has no
+playback action; the Mi Home plugin previews remote audio on the phone instead.
 
 ## Alarm Management
 
