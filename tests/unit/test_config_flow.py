@@ -5,10 +5,12 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+import voluptuous_serialize
 
 from homeassistant.const import CONF_HOST, CONF_NAME, CONF_TOKEN
 from homeassistant.config_entries import SOURCE_USER
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import selector
 
 from custom_components.qingping_air_monitor_2.config_flow import (
@@ -16,8 +18,8 @@ from custom_components.qingping_air_monitor_2.config_flow import (
     QingpingAirMonitor2ConfigFlow,
     TIME_SELECTOR,
     TOKEN_VALIDATOR,
-    TONE_SELECTOR,
-    WEEKDAYS_SELECTOR,
+    TONE_SELECT,
+    WEEKDAYS_MULTI_SELECT,
     _connection_schema,
 )
 from custom_components.qingping_air_monitor_2.const import (
@@ -68,18 +70,18 @@ def test_connection_schema_defaults_to_30_second_polling():
     assert validated[CONF_PULL_INTERVAL] == 30
 
 
-def test_alarm_fields_use_native_selectors():
+def test_alarm_fields_use_compatible_form_controls():
     assert isinstance(TIME_SELECTOR, selector.TimeSelector)
-    assert isinstance(WEEKDAYS_SELECTOR, selector.SelectSelector)
-    assert WEEKDAYS_SELECTOR.config["multiple"] is True
-    assert [
-        option["value"] for option in WEEKDAYS_SELECTOR.config["options"]
-    ] == ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
-
-    assert isinstance(TONE_SELECTOR, selector.SelectSelector)
-    assert [
-        option["label"] for option in TONE_SELECTOR.config["options"]
-    ] == [
+    assert WEEKDAYS_MULTI_SELECT.options == {
+        "mon": "Monday",
+        "tue": "Tuesday",
+        "wed": "Wednesday",
+        "thu": "Thursday",
+        "fri": "Friday",
+        "sat": "Saturday",
+        "sun": "Sunday",
+    }
+    assert list(TONE_SELECT.container) == [
         "Exotic Guitar",
         "Lively Piano",
         "Story Piano",
@@ -101,9 +103,17 @@ async def test_add_alarm_form_accepts_selector_values(hass):
         for key, value in result["data_schema"].schema.items()
     }
     assert isinstance(fields["time"], selector.TimeSelector)
-    assert isinstance(fields["weekdays"], selector.SelectSelector)
-    assert fields["weekdays"].config["multiple"] is True
-    assert isinstance(fields["tone"], selector.SelectSelector)
+    assert fields["weekdays"] is WEEKDAYS_MULTI_SELECT
+    assert fields["tone"] is TONE_SELECT
+    serialized_fields = {
+        field["name"]: field
+        for field in voluptuous_serialize.convert(
+            result["data_schema"], custom_serializer=cv.custom_serializer
+        )
+    }
+    assert serialized_fields["time"]["selector"] == {"time": {}}
+    assert serialized_fields["weekdays"]["type"] == "multi_select"
+    assert serialized_fields["tone"]["type"] == "select"
     validated = result["data_schema"]({
         "time": "07:30:00",
         "weekdays": ["mon", "wed", "fri"],
@@ -168,9 +178,8 @@ async def test_reorder_and_delete_alarm_are_config_flow_only(hass):
         for key, value in update_form["data_schema"].schema.items()
     }
     assert isinstance(update_fields["time"], selector.TimeSelector)
-    assert isinstance(update_fields["weekdays"], selector.SelectSelector)
-    assert update_fields["weekdays"].config["multiple"] is True
-    assert isinstance(update_fields["tone"], selector.SelectSelector)
+    assert update_fields["weekdays"] is WEEKDAYS_MULTI_SELECT
+    assert update_fields["tone"] is TONE_SELECT
 
     result = await flow.async_step_reorder_alarm()
     assert result["step_id"] == "reorder_alarm"

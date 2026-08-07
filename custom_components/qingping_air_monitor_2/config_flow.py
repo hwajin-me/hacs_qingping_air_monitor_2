@@ -59,25 +59,14 @@ TOKEN_VALIDATOR = vol.All(
 )
 
 TIME_SELECTOR = selector.TimeSelector()
-WEEKDAYS_SELECTOR = selector.SelectSelector(
-    selector.SelectSelectorConfig(
-        options=[
-            {"value": day, "label": CGS2_WEEKDAY_NAMES[day]}
-            for _, day in CGS2_WEEKDAYS
-        ],
-        multiple=True,
-        mode=selector.SelectSelectorMode.DROPDOWN,
-    )
-)
-TONE_SELECTOR = selector.SelectSelector(
-    selector.SelectSelectorConfig(
-        options=[
-            {"value": name, "label": name}
-            for name in CGS2_TONE_NAMES.values()
-        ],
-        mode=selector.SelectSelectorMode.DROPDOWN,
-    )
-)
+WEEKDAYS_MULTI_SELECT = cv.multi_select({
+    day: CGS2_WEEKDAY_NAMES[day]
+    for _, day in CGS2_WEEKDAYS
+})
+TONE_SELECT = vol.In({
+    name: name
+    for name in CGS2_TONE_NAMES.values()
+})
 
 
 def _connection_schema(defaults: dict[str, Any]) -> vol.Schema:
@@ -264,8 +253,8 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
             vol.Optional(
                 ATTR_WEEKDAYS,
                 default=["mon", "tue", "wed", "thu", "fri"],
-            ): WEEKDAYS_SELECTOR,
-            vol.Optional(ATTR_TONE, default="Beep"): TONE_SELECTOR,
+            ): WEEKDAYS_MULTI_SELECT,
+            vol.Optional(ATTR_TONE, default="Beep"): TONE_SELECT,
             vol.Optional(ATTR_ENABLED, default=True): cv.boolean,
             vol.Optional(ATTR_SNOOZE, default=False): cv.boolean,
         })
@@ -287,8 +276,8 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
         schema = vol.Schema({
             vol.Required(ATTR_ALARM_ID): vol.In(alarms),
             vol.Optional(ATTR_TIME): TIME_SELECTOR,
-            vol.Optional(ATTR_WEEKDAYS): WEEKDAYS_SELECTOR,
-            vol.Optional(ATTR_TONE): TONE_SELECTOR,
+            vol.Optional(ATTR_WEEKDAYS): WEEKDAYS_MULTI_SELECT,
+            vol.Optional(ATTR_TONE): TONE_SELECT,
             vol.Optional(ATTR_ENABLED): cv.boolean,
             vol.Optional(ATTR_SNOOZE): cv.boolean,
         })
