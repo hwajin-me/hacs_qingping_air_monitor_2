@@ -1,0 +1,94 @@
+add_alarm:
+  name: Add alarm
+  description: Add an alarm to Qingping Air Monitor 2.
+  fields:
+    did:
+      name: Device ID
+      description: MIoT device ID. Required when more than one monitor is configured.
+      selector:
+        text:
+    time:
+      name: Time
+      description: Alarm time in HH:MM format.
+      required: true
+      selector:
+        time:
+    weekdays:
+      name: Weekdays
+      description: Comma-separated weekdays, for example mon,tue,wed,thu,fri.
+      default: mon,tue,wed,thu,fri
+      selector:
+        text:
+    tone:
+      name: Tone
+      description: Ringtone hash or supported name such as beep.
+      selector:
+        text:
+    enabled:
+      name: Enabled
+      default: true
+      selector:
+        boolean:
+    snooze:
+      name: Snooze
+      default: false
+      selector:
+        boolean:
+
+delete_alarm:
+  name: Delete alarm
+  description: Delete an alarm from Qingping Air Monitor 2.
+  fields:
+    did:
+      name: Device ID
+      description: MIoT device ID. Required when more than one monitor is configured.
+      selector:
+        text:
+    alarm_id:
+      name: Alarm ID
+      description: Alarm ID from the derived alarm sensors.
+      selector:
+        text:
+    time:
+      name: Time
+      description: Alarm time in HH:MM format.
+      selector:
+        time:
+
+update_alarm:
+  name: Update alarm
+  description: Update an alarm on Qingping Air Monitor 2.
+  fields:
+    did:
+      name: Device ID
+      description: MIoT device ID. Required when more than one monitor is configured.
+      selector:
+        text:
+    alarm_id:
+      name: Alarm ID
+      description: Alarm ID from the derived alarm sensors.
+      selector:
+        text:
+    time:
+      name: Time
+      description: Alarm time in HH:MM format.
+      selector:
+        time:
+    weekdays:
+      name: Weekdays
+      description: Comma-separated weekdays, for example mon,tue,wed,thu,fri.
+      selector:
+        text:
+    tone:
+      name: Tone
+      description: Ringtone hash or supported name such as beep.
+      selector:
+        text:
+    enabled:
+      name: Enabled
+      selector:
+        boolean:
+    snooze:
+      name: Snooze
+      selector:
+        boolean:

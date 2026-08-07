@@ -5,8 +5,8 @@ body:
     attributes:
       label: Describe the Bug / 描述问题
       description: |
-        > A clear and concise description of what the bug is. Please include the device model information (Like xiaomi.gateway.hub1 which can be found in Device info page).
-        > 清晰且简明地描述问题。请注明设备 model 信息（例如 xiaomi.gateway.hub1，可在设备详情页查询）。
+        > A clear and concise description of the problem on Qingping Air Monitor 2 (`cgllc.airm.cgs2`).
+        > 请清晰描述 Qingping Air Monitor 2（`cgllc.airm.cgs2`）的问题。
     validations:
       required: true
 
@@ -47,12 +47,8 @@ body:
     attributes:
       label: Home Assistant Logs / 系统日志
       description: |
-        > Please [set the log level](https://github.com/XiaoMi/ha_xiaomi_home/blob/main/CONTRIBUTING.md#reporting-bugs) to `debug` and try to reproduce the problem.
-        > [Settings > System > Logs > DOWNLOAD FULL LOG](https://my.home-assistant.io/redirect/logs) > Filter `xiaomi_home`
-        > If you are concerned about privacy, you can send the log to ha_xiaomi_home@xiaomi.com . The mail body should include the link to this issue.
-        > 请将[日志级别设置](https://github.com/XiaoMi/ha_xiaomi_home/blob/main/doc/CONTRIBUTING_zh.md#%E6%88%91%E5%8F%AF%E4%BB%A5%E5%A6%82%E4%BD%95%E8%B4%A1%E7%8C%AE)为 `debug` 并尝试复现问题。
-        > [设置 > 系统 > 日志 > 下载完整日志](https://my.home-assistant.io/redirect/logs) > 筛选 `xiaomi_home`
-        > 如果您担心隐私问题，可将日志发送至 ha_xiaomi_home@xiaomi.com ，邮件正文附上此问题的链接。
+        > Enable `custom_components.qingping_air_monitor_2: debug`, reproduce the problem, and attach redacted logs.
+        > 启用 `custom_components.qingping_air_monitor_2: debug`，复现问题并附上已删除敏感信息的日志。
 
   - type: input
     attributes:
@@ -86,10 +82,10 @@ body:
 
   - type: input
     attributes:
-      label: Xiaomi Home Integration Version / 米家集成版本
+      label: Qingping Air Monitor 2 Integration Version / 集成版本
       description: |
-        > [Settings > Devices & services > Configured > `Xiaomi Home`](https://my.home-assistant.io/redirect/integration/?domain=xiaomi_home)
-        > [设置 > 设备与服务 > 已配置 > `Xiaomi Home`](https://my.home-assistant.io/redirect/integration/?domain=xiaomi_home)
+        > Settings > Devices & services > Configured > `Qingping Air Monitor 2`
+        > 设置 > 设备与服务 > 已配置 > `Qingping Air Monitor 2`
       placeholder: "v0.1.0"
     validations:
       required: true
