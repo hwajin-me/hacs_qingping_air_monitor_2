@@ -2,49 +2,23 @@
   "config": {
     "flow_title": "Qingping Air Monitor 2",
     "step": {
-      "eula": {
-        "title": "Before you continue",
-        "description": "This integration stores Xiaomi account authorization and device information in Home Assistant. It is community maintained and uses Xiaomi's MIoT communication layer. Review the project license before continuing.",
+      "user": {
+        "title": "Local connection",
+        "description": "Connect directly to Qingping Air Monitor 2 over the local network. Xiaomi Cloud is never used.",
         "data": {
-          "eula": "I understand and accept these conditions"
-        }
-      },
-      "account": {
-        "title": "Account region",
-        "description": "Select the region used by the Xiaomi account containing your Qingping Air Monitor 2.",
-        "data": {
-          "cloud_server": "Account region"
-        }
-      },
-      "oauth": {
-        "title": "Sign in"
-      },
-      "oauth_error": {
-        "title": "Sign-in failed",
-        "description": "Submit to restart authentication."
-      },
-      "device_select": {
-        "title": "Select monitors",
-        "description": "Only Qingping Air Monitor 2 (`cgllc.airm.cgs2`) devices are listed. Local gateway and LAN communication are always preferred over cloud fallback.",
-        "data": {
-          "devices": "Qingping Air Monitor 2 devices"
+          "name": "Name",
+          "host": "IP address",
+          "token": "32-character miIO token",
+          "pull_interval": "Pull interval (seconds)"
         }
       }
     },
-    "progress": {
-      "oauth": "### {link_left}Sign in with Xiaomi{link_right}\nReturn here after authentication completes."
-    },
     "error": {
-      "eula_not_agree": "You must accept the conditions to continue.",
-      "oauth_failed": "Authentication failed.",
-      "get_homeinfo_error": "Could not retrieve Xiaomi home and device information.",
-      "no_devices": "No Qingping Air Monitor 2 was found in this account.",
-      "no_devices_selected": "Select at least one monitor."
+      "cannot_connect": "Could not connect locally. Check the IP address, token, and UDP port 54321.",
+      "unsupported_device": "The device is not a Qingping Air Monitor 2 (cgllc.airm.cgs2)."
     },
     "abort": {
-      "already_configured": "This Xiaomi account region is already configured.",
-      "ha_uuid_get_failed": "Could not read the Home Assistant instance ID.",
-      "storage_error": "Could not save the integration configuration."
+      "already_configured": "This Qingping Air Monitor 2 is already configured."
     }
   },
   "options": {
@@ -52,9 +26,18 @@
       "init": {
         "title": "Qingping Air Monitor 2",
         "menu_options": {
-          "alarms": "Manage alarms",
-          "refresh_devices": "Refresh monitors",
-          "local_network": "Local network"
+          "connection": "Local connection",
+          "alarms": "Manage alarms"
+        }
+      },
+      "connection": {
+        "title": "Local connection",
+        "description": "Changes are validated directly against the monitor before they are saved.",
+        "data": {
+          "name": "Name",
+          "host": "IP address",
+          "token": "32-character miIO token",
+          "pull_interval": "Pull interval (seconds)"
         }
       },
       "alarms": {
@@ -67,9 +50,7 @@
       },
       "add_alarm": {
         "title": "Add alarm",
-        "description": "Create an alarm on the selected monitor.",
         "data": {
-          "did": "Monitor",
           "time": "Time (HH:MM)",
           "weekdays": "Weekdays",
           "tone": "Tone",
@@ -79,9 +60,8 @@
       },
       "update_alarm": {
         "title": "Update alarm",
-        "description": "Change only the fields you want to update.",
         "data": {
-          "alarm": "Alarm",
+          "alarm_id": "Alarm",
           "time": "New time (HH:MM)",
           "weekdays": "Weekdays",
           "tone": "Tone",
@@ -91,37 +71,19 @@
       },
       "delete_alarm": {
         "title": "Delete alarm",
-        "description": "Permanently delete the selected alarm.",
         "data": {
-          "alarm": "Alarm"
-        }
-      },
-      "refresh_devices": {
-        "title": "Refresh monitors",
-        "description": "Refresh the account and select the Qingping Air Monitor 2 devices to expose in Home Assistant.",
-        "data": {
-          "devices": "Monitors"
-        }
-      },
-      "local_network": {
-        "title": "Local network",
-        "description": "Select interfaces connected to the monitors. Local communication is attempted before cloud fallback.",
-        "data": {
-          "net_interfaces": "Network interfaces",
-          "enable_subscribe": "Enable local push subscriptions"
+          "alarm_id": "Alarm"
         }
       }
     },
     "error": {
-      "alarm_operation_failed": "The alarm operation failed: {error}",
-      "no_devices_selected": "Select at least one monitor."
+      "cannot_connect": "Could not connect locally. Check the IP address and token.",
+      "unsupported_device": "The device is not a Qingping Air Monitor 2 (cgllc.airm.cgs2).",
+      "wrong_device": "The new connection points to a different physical device.",
+      "alarm_operation_failed": "The local alarm operation failed."
     },
     "abort": {
-      "options_unavailable": "Integration options are unavailable: {error}",
-      "reauth_required": "Xiaomi authentication expired. Reload or re-add the integration.",
-      "no_devices": "No Qingping Air Monitor 2 was found in this account.",
-      "no_alarms": "No alarms are currently configured on the selected monitors.",
-      "storage_error": "Could not save the integration configuration."
+      "no_alarms": "No alarms are configured on this monitor."
     }
   }
 }

@@ -1,5 +1,7 @@
 __pycache__
 .pytest_cache
+.ruff_cache
+.serena
 .vscode
 .idea
 requirements.txt

@@ -1,6 +1,0 @@
-data: {}
-translate:
-  default:
-    en:
-      'true': 'True'
-      'false': 'False'

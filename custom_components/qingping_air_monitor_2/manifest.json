@@ -1,28 +1,17 @@
 {
-    "domain": "qingping_air_monitor_2",
-    "name": "Qingping Air Monitor 2",
-    "config_flow": true,
-    "dependencies": [
-        "http",
-        "persistent_notification",
-        "zeroconf"
-    ],
-    "documentation": "https://www.home-assistant.io/integrations/qingping",
-    "integration_type": "device",
-    "iot_class": "local_push",
-    "issue_tracker": "https://github.com/al-one/hass-xiaomi-miot/issues/2889",
-    "loggers": [
-        "custom_components.qingping_air_monitor_2"
-    ],
-    "requirements": [
-        "construct>=2.10.56",
-        "paho-mqtt",
-        "numpy",
-        "cryptography",
-        "psutil"
-    ],
-    "version": "0.1.0",
-    "zeroconf": [
-        "_miot-central._tcp.local."
-    ]
+  "domain": "qingping_air_monitor_2",
+  "name": "Qingping Air Monitor 2",
+  "codeowners": [],
+  "config_flow": true,
+  "documentation": "https://github.com/hwajin-me/hacs_qingping_air_monitor_2",
+  "integration_type": "device",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/hwajin-me/hacs_qingping_air_monitor_2/issues",
+  "loggers": [
+    "miio"
+  ],
+  "requirements": [
+    "python-miio==0.5.12"
+  ],
+  "version": "0.1.1"
 }

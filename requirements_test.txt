@@ -1,3 +1,4 @@
 pytest==9.0.3
 pytest-asyncio==1.4.0
 pytest-homeassistant-custom-component==0.13.354
+python-miio==0.5.12

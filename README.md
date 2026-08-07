@@ -1,58 +1,56 @@
 # Qingping Air Monitor 2 for Home Assistant
 
-HACS custom component for Qingping Air Monitor 2 (`cgllc.airm.cgs2`).
+Local-only HACS integration for Qingping Air Monitor 2
+(`cgllc.airm.cgs2`).
 
-This component uses Xiaomi's MIoT communication layer, but it is intentionally scoped to one device model and one Home Assistant platform: `sensor`.
+## Configuration
 
-## Supported Device
+Add **Qingping Air Monitor 2** from Home Assistant integrations and enter:
 
-- Manufacturer: Qingping
-- Model name: Qingping Air Monitor 2
-- MIoT model: `cgllc.airm.cgs2`
-- Product page: https://home.miot-spec.com/p/cgllc.airm.cgs2
-- Home Assistant Qingping reference: https://www.home-assistant.io/integrations/qingping
+- Name
+- Local IP address
+- 32-character miIO token
+- Pull interval in seconds (minimum 10, default 30)
 
-## Exposed Sensors
+The integration validates `miIO.info` before saving and rejects every model
+except `cgllc.airm.cgs2`.
+
+All reads and writes are sent directly to UDP port `54321` on the configured
+device. Xiaomi account login, OAuth, MQTT, central gateway, and Cloud fallback
+are not implemented or used. Home Assistant must be able to receive UDP replies
+from the monitor; routed VLANs may require firewall or NAT configuration.
+
+## Sensors
 
 - Humidity
 - Temperature
 - CO2
 - eTVOC
-- Sound Noise Decibel
-- PM 2.5
-- PM 10
-- Alarm Clock Alarm List as derived alarm sensors
+- Sound noise decibel
+- PM2.5
+- PM10
+- Five derived sensors per alarm: enabled, snooze, time, tone, weekdays
 
-Alarm list entries are split into five sensors per alarm:
+## Alarm Management
 
-- `enabled`
-- `snooze`
-- `time`
-- `tone`
-- `weekdays`
+Use **Configure → Manage alarms** on the integration entry, or call:
 
-## Local First
+- `qingping_air_monitor_2.add_alarm`
+- `qingping_air_monitor_2.update_alarm`
+- `qingping_air_monitor_2.delete_alarm`
 
-Property reads, writes, and actions use the local central hub or LAN route first when available. Cloud is used only as a fallback.
-
-## Alarm Services
-
-Use Home Assistant services under `qingping_air_monitor_2`:
-
-- `add_alarm`
-- `delete_alarm`
-- `update_alarm`
-
-Example:
+When multiple monitors are configured, provide `host` to target one local IP.
 
 ```yaml
-service: qingping_air_monitor_2.add_alarm
+action: qingping_air_monitor_2.add_alarm
 data:
+  host: 192.168.1.50
   time: "08:10"
   weekdays: "mon,tue,wed,thu,fri"
-  tone: "beep"
+  tone: beep
   enabled: true
   snooze: false
 ```
 
-When multiple monitors are configured, include the MIoT `did` field.
+The local host/token flow follows the same approach documented by
+[Xiaomi Miot for Home Assistant](https://github.com/al-one/hass-xiaomi-miot).
