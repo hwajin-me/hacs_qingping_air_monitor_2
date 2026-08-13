@@ -63,7 +63,12 @@
       "update_alarm": {
         "title": "Update alarm",
         "data": {
-          "alarm_id": "Alarm",
+          "alarm_id": "Alarm"
+        }
+      },
+      "update_alarm_details": {
+        "title": "Update alarm",
+        "data": {
           "time": "New time",
           "weekdays": "Weekdays",
           "tone": "Tone",

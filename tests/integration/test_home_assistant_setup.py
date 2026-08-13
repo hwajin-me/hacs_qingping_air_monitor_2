@@ -1,5 +1,7 @@
 """Home Assistant integration setup tests."""
 
+import asyncio
+
 from unittest.mock import patch
 
 import pytest
@@ -167,3 +169,109 @@ async def test_config_entry_creates_local_coordinator_and_sensors(hass):
     assert clients[0].writes[-1] == (
         11, 1, "1,92000,,31,fdc366a5,1;")
     assert hass.states.get(tone_entity_id).state == "Beep"
+
+
+async def test_partial_refresh_after_alarm_toggle_preserves_all_alarms(hass):
+    clients = []
+
+    class PartialRefreshClient:
+        def __init__(self, hass, host, token):
+            self.host = host
+            self.properties = {
+                (3, 7): 23.4,
+                (11, 1): (
+                    "1,70000,,31,fdc366a5,;"
+                    "2,80000,1,31,6e70b659,;"
+                ),
+            }
+            self.omit_alarms_once = False
+            clients.append(self)
+
+        async def async_info(self):
+            return QingpingDeviceInfo(
+                model="cgllc.airm.cgs2",
+                mac_address="aa:bb:cc:dd:ee:11",
+                firmware_version="4.3.1",
+            )
+
+        async def async_get_properties(self):
+            if self.omit_alarms_once:
+                self.omit_alarms_once = False
+                return {(3, 7): self.properties[(3, 7)]}
+            return dict(self.properties)
+
+        async def async_set_property(self, siid, piid, value):
+            await asyncio.sleep(0)
+            self.properties[(siid, piid)] = value
+            self.omit_alarms_once = True
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        version=2,
+        title="Bedroom monitor",
+        unique_id="aabbccddee11",
+        data={
+            "host": "192.0.2.11",
+            "token": "0" * 32,
+            CONF_PULL_INTERVAL: 30,
+        },
+    )
+    entry.add_to_hass(hass)
+
+    with patch(
+        "custom_components.qingping_air_monitor_2.QingpingLocalClient",
+        PartialRefreshClient,
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+
+    enabled_switches = {
+        state.attributes["friendly_name"]: state.entity_id
+        for state in hass.states.async_all("switch")
+        if state.entity_id.endswith("enabled")
+    }
+    alarm_1 = next(
+        entity_id for name, entity_id in enabled_switches.items()
+        if "Alarm 1" in name
+    )
+    alarm_2 = next(
+        entity_id for name, entity_id in enabled_switches.items()
+        if "Alarm 2" in name
+    )
+
+    await hass.services.async_call(
+        "switch", "turn_on", {"entity_id": alarm_1}, blocking=True)
+
+    assert clients[0].properties[(11, 1)] == (
+        "1,70000,1,31,fdc366a5,;2,80000,1,31,6e70b659,;"
+    )
+    assert hass.states.get(alarm_1).state == "on"
+    assert hass.states.get(alarm_2).state == "on"
+
+    snooze_2 = next(
+        state.entity_id for state in hass.states.async_all("switch")
+        if state.entity_id.endswith("snooze")
+        and "Alarm 2" in state.attributes["friendly_name"]
+    )
+    await asyncio.gather(
+        hass.services.async_call(
+            "switch", "turn_off", {"entity_id": alarm_1}, blocking=True),
+        hass.services.async_call(
+            "switch", "turn_on", {"entity_id": snooze_2}, blocking=True),
+    )
+
+    assert clients[0].properties[(11, 1)] == (
+        "1,70000,,31,fdc366a5,;2,80000,1,31,6e70b659,1;"
+    )
+    assert hass.states.get(alarm_1).state == "off"
+    assert hass.states.get(snooze_2).state == "on"
+
+    await hass.services.async_call(
+        DOMAIN,
+        "update_alarm",
+        {"alarm_id": "2", "time": "07:00"},
+        blocking=True,
+    )
+    assert clients[0].properties[(11, 1)] == (
+        "1,70000,,31,fdc366a5,;2,70000,1,31,6e70b659,1;"
+    )

@@ -17,7 +17,6 @@ from .cgs2 import (
     CGS2_TONE_NAMES,
     CGS2_TONE_VALUES,
     Cgs2Alarm,
-    format_cgs2_alarms,
     parse_cgs2_alarms,
 )
 from .const import DOMAIN, MANUFACTURER, MODEL
@@ -116,16 +115,16 @@ class QingpingAlarmToneSelect(
 
     async def async_select_option(self, option: str) -> None:
         """Write a new alarm tone through local MIoT."""
-        alarms = parse_cgs2_alarms(
-            self.coordinator.data.get(CGS2_PROP_ALARMS, ""))
-        for alarm in alarms:
-            if alarm.alarm_id != self._alarm_id:
-                continue
-            alarm.tone = CGS2_TONE_VALUES.get(option.lower(), option)
-            await self.coordinator.async_set_property(
-                *CGS2_PROP_ALARMS, format_cgs2_alarms(alarms))
-            return
-        raise HomeAssistantError(f"Alarm {self._alarm_id} no longer exists")
+        def update(alarms: list[Cgs2Alarm]) -> None:
+            for alarm in alarms:
+                if alarm.alarm_id != self._alarm_id:
+                    continue
+                alarm.tone = CGS2_TONE_VALUES.get(option.lower(), option)
+                return
+            raise HomeAssistantError(
+                f"Alarm {self._alarm_id} no longer exists")
+
+        await self.coordinator.async_update_alarms(update)
 
     def _alarm(self) -> Cgs2Alarm | None:
         for alarm in parse_cgs2_alarms(

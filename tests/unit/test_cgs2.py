@@ -52,6 +52,7 @@ def test_parse_alarm_list_exposes_all_fields():
     assert alarms[0].time == "07:30"
     assert alarms[0].enabled is False
     assert alarms[0].weekdays == "Monday,Tuesday,Wednesday,Thursday,Friday"
+    assert alarms[0].weekday_keys == ["mon", "tue", "wed", "thu", "fri"]
     assert alarms[0].field_value("tone") == "Beep"
     assert alarms[1].field_value("tone") == "Lively Piano"
     assert alarms[2].snooze is True

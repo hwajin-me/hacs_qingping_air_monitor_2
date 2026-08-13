@@ -15,14 +15,11 @@ from homeassistant.helpers import entity_registry as er
 from miio.exceptions import DeviceException
 
 from .cgs2 import (
-    CGS2_PROP_ALARMS,
     CGS2_TONE_VALUES,
     Cgs2Alarm,
     build_cgs2_alarm,
     cgs2_time_to_raw,
     cgs2_weekdays_to_raw,
-    format_cgs2_alarms,
-    parse_cgs2_alarms,
 )
 from .const import (
     ATTR_ALARM_ID,
@@ -164,26 +161,24 @@ async def _async_handle_alarm_service(
     hass: HomeAssistant, data: dict[str, Any], action: str
 ) -> None:
     coordinator = _find_coordinator(hass, data.get(ATTR_HOST))
-    raw_value = coordinator.data.get(CGS2_PROP_ALARMS, "")
-    alarms = parse_cgs2_alarms(raw_value)
 
-    if action == "add":
-        tone = data.get(ATTR_TONE)
-        if tone:
-            tone = CGS2_TONE_VALUES.get(tone.lower(), tone)
-        alarms.append(build_cgs2_alarm(
-            alarms=alarms,
-            time=data[ATTR_TIME],
-            weekdays=data[ATTR_WEEKDAYS],
-            tone=tone,
-            enabled=data[ATTR_ENABLED],
-            snooze=data[ATTR_SNOOZE],
-        ))
-    else:
-        alarms = _update_alarm(alarms, data)
+    def update(alarms: list[Cgs2Alarm]) -> list[Cgs2Alarm]:
+        if action == "add":
+            tone = data.get(ATTR_TONE)
+            if tone:
+                tone = CGS2_TONE_VALUES.get(tone.lower(), tone)
+            alarms.append(build_cgs2_alarm(
+                alarms=alarms,
+                time=data[ATTR_TIME],
+                weekdays=data[ATTR_WEEKDAYS],
+                tone=tone,
+                enabled=data[ATTR_ENABLED],
+                snooze=data[ATTR_SNOOZE],
+            ))
+            return alarms
+        return _update_alarm(alarms, data)
 
-    await coordinator.async_set_property(
-        *CGS2_PROP_ALARMS, format_cgs2_alarms(alarms))
+    await coordinator.async_update_alarms(update)
 
 
 def _update_alarm(
@@ -191,17 +186,16 @@ def _update_alarm(
 ) -> list[Cgs2Alarm]:
     if data.get(ATTR_ALARM_ID) is None and data.get(ATTR_TIME) is None:
         raise HomeAssistantError("alarm_id or time is required")
-    match_time = (
-        cgs2_time_to_raw(data[ATTR_TIME])
-        if data.get(ATTR_TIME) is not None else None
-    )
+    alarm_id = data.get(ATTR_ALARM_ID)
+    match_time = None
+    if alarm_id is None and data.get(ATTR_TIME) is not None:
+        match_time = cgs2_time_to_raw(data[ATTR_TIME])
     for alarm in alarms:
-        if not (
-            data.get(ATTR_ALARM_ID) is not None
-            and alarm.alarm_id == str(data[ATTR_ALARM_ID])
-            or match_time is not None
-            and alarm.time_raw == match_time
-        ):
+        if alarm_id is not None:
+            matches = alarm.alarm_id == str(alarm_id)
+        else:
+            matches = match_time is not None and alarm.time_raw == match_time
+        if not matches:
             continue
         if ATTR_TIME in data:
             alarm.time_raw = cgs2_time_to_raw(data[ATTR_TIME])

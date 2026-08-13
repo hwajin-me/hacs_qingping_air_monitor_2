@@ -22,6 +22,10 @@ from custom_components.qingping_air_monitor_2.config_flow import (
     WEEKDAYS_MULTI_SELECT,
     _connection_schema,
 )
+from custom_components.qingping_air_monitor_2.cgs2 import (
+    format_cgs2_alarms,
+    parse_cgs2_alarms,
+)
 from custom_components.qingping_air_monitor_2.const import (
     CONF_PULL_INTERVAL,
     DEFAULT_PULL_INTERVAL,
@@ -166,6 +170,13 @@ async def test_reorder_and_delete_alarm_are_config_flow_only(hass):
             self.writes.append((siid, piid, value))
             self.data[(siid, piid)] = value
 
+        async def async_update_alarms(self, update):
+            alarms = parse_cgs2_alarms(self.data[(11, 1)])
+            updated = update(alarms)
+            value = format_cgs2_alarms(
+                alarms if updated is None else updated)
+            await self.async_set_property(11, 1, value)
+
     coordinator = FakeCoordinator()
     hass.data.setdefault(DOMAIN, {})["entry-1"] = coordinator
     entry = SimpleNamespace(entry_id="entry-1", options={})
@@ -177,9 +188,25 @@ async def test_reorder_and_delete_alarm_are_config_flow_only(hass):
         str(key): value
         for key, value in update_form["data_schema"].schema.items()
     }
+    assert set(update_fields) == {"alarm_id"}
+
+    update_details = await flow.async_step_update_alarm({"alarm_id": "2"})
+    update_fields = {
+        str(key): value
+        for key, value in update_details["data_schema"].schema.items()
+    }
+    assert update_details["step_id"] == "update_alarm_details"
     assert isinstance(update_fields["time"], selector.TimeSelector)
     assert update_fields["weekdays"] is WEEKDAYS_MULTI_SELECT
     assert update_fields["tone"] is TONE_SELECT
+    defaults = update_details["data_schema"]({})
+    assert defaults == {
+        "time": "08:00:00",
+        "weekdays": ["mon", "tue", "wed", "thu", "fri"],
+        "tone": "Beep",
+        "enabled": True,
+        "snooze": False,
+    }
 
     result = await flow.async_step_reorder_alarm()
     assert result["step_id"] == "reorder_alarm"

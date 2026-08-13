@@ -18,7 +18,6 @@ from .cgs2 import (
     CGS2_ALARM_SWITCH_FIELDS,
     CGS2_PROP_ALARMS,
     Cgs2Alarm,
-    format_cgs2_alarms,
     parse_cgs2_alarms,
 )
 from .const import DOMAIN, MANUFACTURER, MODEL
@@ -140,17 +139,17 @@ class QingpingAlarmSwitch(
         return None
 
     async def _async_set_state(self, enabled: bool) -> None:
-        alarms = parse_cgs2_alarms(
-            self.coordinator.data.get(CGS2_PROP_ALARMS, ""))
-        for alarm in alarms:
-            if alarm.alarm_id != self._alarm_id:
-                continue
-            raw_value = "1" if enabled else ""
-            if self._field == "enabled":
-                alarm.enabled_raw = raw_value
-            else:
-                alarm.snooze_raw = raw_value
-            await self.coordinator.async_set_property(
-                *CGS2_PROP_ALARMS, format_cgs2_alarms(alarms))
-            return
-        raise HomeAssistantError(f"Alarm {self._alarm_id} no longer exists")
+        def update(alarms: list[Cgs2Alarm]) -> None:
+            for alarm in alarms:
+                if alarm.alarm_id != self._alarm_id:
+                    continue
+                raw_value = "1" if enabled else ""
+                if self._field == "enabled":
+                    alarm.enabled_raw = raw_value
+                else:
+                    alarm.snooze_raw = raw_value
+                return
+            raise HomeAssistantError(
+                f"Alarm {self._alarm_id} no longer exists")
+
+        await self.coordinator.async_update_alarms(update)

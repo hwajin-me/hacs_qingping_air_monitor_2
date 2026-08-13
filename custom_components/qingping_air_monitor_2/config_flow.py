@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 import voluptuous as vol
@@ -22,7 +23,6 @@ from .cgs2 import (
     CGS2_WEEKDAY_NAMES,
     CGS2_WEEKDAYS,
     Cgs2Alarm,
-    format_cgs2_alarms,
     parse_cgs2_alarms,
     remove_cgs2_alarm,
     reorder_cgs2_alarm,
@@ -175,6 +175,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
 
     def __init__(self, config_entry: ConfigEntry) -> None:
         self._config_entry = config_entry
+        self._alarm_to_update: str | None = None
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
@@ -275,20 +276,57 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
             raise AbortFlow(reason="no_alarms")
         schema = vol.Schema({
             vol.Required(ATTR_ALARM_ID): vol.In(alarms),
-            vol.Optional(ATTR_TIME): TIME_SELECTOR,
-            vol.Optional(ATTR_WEEKDAYS): WEEKDAYS_MULTI_SELECT,
-            vol.Optional(ATTR_TONE): TONE_SELECT,
-            vol.Optional(ATTR_ENABLED): cv.boolean,
-            vol.Optional(ATTR_SNOOZE): cv.boolean,
         })
         if user_input is None:
             return self.async_show_form(
                 step_id=SERVICE_UPDATE_ALARM,
                 data_schema=schema,
+            )
+        self._alarm_to_update = str(user_input[ATTR_ALARM_ID])
+        return await self.async_step_update_alarm_details()
+
+    async def async_step_update_alarm_details(
+        self, user_input: dict[str, Any] | None = None
+    ):
+        alarm = next(
+            (
+                item for item in self._alarms()
+                if item.alarm_id == self._alarm_to_update
+            ),
+            None,
+        )
+        if alarm is None:
+            raise AbortFlow(reason="no_alarms")
+        tone_name = CGS2_TONE_NAMES.get(alarm.tone, alarm.tone)
+        tone_select = TONE_SELECT
+        if tone_name not in TONE_SELECT.container:
+            tone_select = vol.In({
+                **{name: name for name in CGS2_TONE_NAMES.values()},
+                tone_name: tone_name,
+            })
+        schema = vol.Schema({
+            vol.Required(
+                ATTR_TIME, default=f"{alarm.time}:00"
+            ): TIME_SELECTOR,
+            vol.Required(
+                ATTR_WEEKDAYS, default=alarm.weekday_keys
+            ): WEEKDAYS_MULTI_SELECT,
+            vol.Required(ATTR_TONE, default=tone_name): tone_select,
+            vol.Required(ATTR_ENABLED, default=alarm.enabled): cv.boolean,
+            vol.Required(ATTR_SNOOZE, default=alarm.snooze): cv.boolean,
+        })
+        if user_input is None:
+            return self.async_show_form(
+                step_id="update_alarm_details",
+                data_schema=schema,
                 last_step=True,
             )
         return await self._async_call_alarm_service(
-            SERVICE_UPDATE_ALARM, user_input, schema)
+            SERVICE_UPDATE_ALARM,
+            {ATTR_ALARM_ID: alarm.alarm_id, **user_input},
+            schema,
+            step_id="update_alarm_details",
+        )
 
     async def async_step_delete_alarm(
         self, user_input: dict[str, Any] | None = None
@@ -305,14 +343,16 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                 data_schema=schema,
                 last_step=True,
             )
-        coordinator = get_coordinator(
-            self.hass, self._config_entry.entry_id)
-        alarms = parse_cgs2_alarms(
-            coordinator.data.get(CGS2_PROP_ALARMS, ""))
-        remaining = remove_cgs2_alarm(
-            alarms, alarm_id=user_input[ATTR_ALARM_ID])
-        return await self._async_write_alarm_list(
-            STEP_DELETE_ALARM, remaining, schema)
+        alarm_id = user_input[ATTR_ALARM_ID]
+
+        def delete(alarms: list[Cgs2Alarm]) -> list[Cgs2Alarm]:
+            remaining = remove_cgs2_alarm(alarms, alarm_id=alarm_id)
+            if len(remaining) == len(alarms):
+                raise ValueError(f"Alarm {alarm_id} no longer exists")
+            return remaining
+
+        return await self._async_update_alarm_list(
+            STEP_DELETE_ALARM, delete, schema)
 
     async def async_step_reorder_alarm(
         self, user_input: dict[str, Any] | None = None
@@ -342,13 +382,14 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                 data_schema=schema,
                 last_step=True,
             )
-        reordered = reorder_cgs2_alarm(
-            alarms,
-            user_input[ATTR_ALARM_ID],
-            user_input[ATTR_POSITION],
-        )
-        return await self._async_write_alarm_list(
-            STEP_REORDER_ALARM, reordered, schema)
+        alarm_id = user_input[ATTR_ALARM_ID]
+        position = user_input[ATTR_POSITION]
+
+        def reorder(alarms: list[Cgs2Alarm]) -> list[Cgs2Alarm]:
+            return reorder_cgs2_alarm(alarms, alarm_id, position)
+
+        return await self._async_update_alarm_list(
+            STEP_REORDER_ALARM, reorder, schema)
 
     def _alarms(self) -> list[Cgs2Alarm]:
         coordinator = get_coordinator(self.hass, self._config_entry.entry_id)
@@ -364,17 +405,16 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
             for position, alarm in enumerate(alarms, start=1)
         }
 
-    async def _async_write_alarm_list(
+    async def _async_update_alarm_list(
         self,
         step_id: str,
-        alarms: list[Cgs2Alarm],
+        update: Callable[[list[Cgs2Alarm]], list[Cgs2Alarm] | None],
         schema: vol.Schema,
     ):
         coordinator = get_coordinator(
             self.hass, self._config_entry.entry_id)
         try:
-            await coordinator.async_set_property(
-                *CGS2_PROP_ALARMS, format_cgs2_alarms(alarms))
+            await coordinator.async_update_alarms(update)
         except Exception:  # pylint: disable=broad-exception-caught
             return self.async_show_form(
                 step_id=step_id,
@@ -390,6 +430,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
         service: str,
         data: dict[str, Any],
         schema: vol.Schema,
+        step_id: str | None = None,
     ):
         service_data = {
             **data,
@@ -403,7 +444,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                 DOMAIN, service, service_data, blocking=True)
         except Exception:  # pylint: disable=broad-exception-caught
             return self.async_show_form(
-                step_id=service,
+                step_id=step_id or service,
                 data_schema=schema,
                 errors={"base": "alarm_operation_failed"},
                 last_step=True,

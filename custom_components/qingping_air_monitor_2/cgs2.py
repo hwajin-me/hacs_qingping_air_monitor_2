@@ -127,6 +127,15 @@ class Cgs2Alarm:
             if mask & bit
         )
 
+    @property
+    def weekday_keys(self) -> list[str]:
+        """Return selector-compatible weekday keys."""
+        try:
+            mask = int(self.weekdays_raw or '0')
+        except ValueError:
+            return []
+        return [day for bit, day in CGS2_WEEKDAYS if mask & bit]
+
     def field_value(self, field: str) -> Any:
         if field == 'enabled':
             return self.enabled
