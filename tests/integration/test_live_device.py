@@ -1,5 +1,6 @@
 """Opt-in read-only test against a physical monitor over local MIoT."""
 
+import json
 import os
 
 import pytest
@@ -37,4 +38,9 @@ async def test_read_all_supported_properties_from_live_device(
     assert set(values) == CGS2_SENSOR_PROPS
     alarm_value = values[CGS2_PROP_ALARMS]
     assert isinstance(alarm_value, str)
-    assert format_cgs2_alarms(parse_cgs2_alarms(alarm_value)) == alarm_value
+    alarms = parse_cgs2_alarms(alarm_value, strict=True)
+    formatted = format_cgs2_alarms(alarms, source_value=alarm_value)
+    if alarm_value.strip().startswith("{"):
+        assert json.loads(formatted) == json.loads(alarm_value)
+    else:
+        assert formatted == alarm_value

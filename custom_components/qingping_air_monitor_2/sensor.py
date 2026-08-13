@@ -75,11 +75,10 @@ SENSORS = (
     ),
     QingpingSensorDescription(
         key="etvoc",
-        name="eTVOC",
+        name="eTVOC index",
         property_key=CGS2_PROP_ETVOC,
-        device_class=SensorDeviceClass.VOLATILE_ORGANIC_COMPOUNDS,
-        native_unit_of_measurement=UnitOfDensity.MICROGRAMS_PER_CUBIC_METER,
         state_class=SensorStateClass.MEASUREMENT,
+        icon="mdi:chemical-weapon",
     ),
     QingpingSensorDescription(
         key="pm25",
@@ -155,8 +154,7 @@ class QingpingEntity(CoordinatorEntity[QingpingCoordinator]):
 
     def __init__(self, coordinator: QingpingCoordinator) -> None:
         super().__init__(coordinator)
-        mac = coordinator.device_info.mac_address
-        self._device_unique_id = mac.replace(":", "")
+        self._device_unique_id = coordinator.device_unique_id
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, self._device_unique_id)},
             manufacturer=MANUFACTURER,
@@ -179,6 +177,16 @@ class QingpingPropertySensor(QingpingEntity, SensorEntity):
         super().__init__(coordinator)
         self.entity_description = description
         self._attr_unique_id = f"{self._device_unique_id}_{description.key}"
+
+    @property
+    def available(self) -> bool:
+        """Return unavailable after repeated omissions from polling."""
+        return (
+            super().available
+            and self.coordinator.is_property_available(
+                self.entity_description.property_key
+            )
+        )
 
     @property
     def native_value(self) -> Any:
@@ -207,10 +215,15 @@ class QingpingAlarmSensor(QingpingEntity, SensorEntity):
     @property
     def available(self) -> bool:
         """Return unavailable after this alarm is deleted."""
-        return super().available and any(
-            alarm.alarm_id == self._alarm_id
-            for alarm in parse_cgs2_alarms(
-                self.coordinator.data.get(CGS2_PROP_ALARMS, ""))
+        return (
+            super().available
+            and self.coordinator.is_property_available(CGS2_PROP_ALARMS)
+            and any(
+                alarm.alarm_id == self._alarm_id
+                for alarm in parse_cgs2_alarms(
+                    self.coordinator.data.get(CGS2_PROP_ALARMS, "")
+                )
+            )
         )
 
     @property

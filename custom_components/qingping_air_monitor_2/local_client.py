@@ -51,7 +51,7 @@ class QingpingLocalClient:
                     self._device.info)
         except DeviceException:
             raise
-        except (OSError, ValueError) as err:
+        except (OSError, TypeError, ValueError) as err:
             raise DeviceException(
                 f"Unable to connect to {self.host}: {err}") from err
         model = str(info.model or "")
@@ -78,7 +78,7 @@ class QingpingLocalClient:
                 )
         except DeviceException:
             raise
-        except OSError as err:
+        except (OSError, TypeError, ValueError) as err:
             raise DeviceException(
                 f"Unable to poll {self.host}: {err}") from err
         if not isinstance(result, list):
@@ -97,7 +97,17 @@ class QingpingLocalClient:
                     key[0], key[1], item.get("code"),
                 )
                 continue
-            values[key] = item.get("value")
+            # A successful status without a value is still an unusable
+            # property response. Treat it as omitted so an old cached value
+            # eventually becomes unavailable instead of exposing `unknown`
+            # as if the property were fresh.
+            if "value" not in item or item["value"] is None:
+                _LOGGER.warning(
+                    "Local property response has no value for siid=%s piid=%s",
+                    key[0], key[1],
+                )
+                continue
+            values[key] = item["value"]
         if not values:
             raise DeviceException("No supported properties returned")
         return values
@@ -119,7 +129,7 @@ class QingpingLocalClient:
                 )
         except DeviceException:
             raise
-        except OSError as err:
+        except (OSError, TypeError, ValueError) as err:
             raise DeviceException(
                 f"Unable to write {self.host}: {err}") from err
         if not isinstance(result, list) or not result:

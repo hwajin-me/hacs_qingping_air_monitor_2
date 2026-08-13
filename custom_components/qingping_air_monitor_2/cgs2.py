@@ -2,7 +2,8 @@
 """Qingping Air Monitor 2 helpers."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+import json
 from typing import Any, Optional
 
 CGS2_MODEL: str = 'cgllc.airm.cgs2'
@@ -15,6 +16,8 @@ CGS2_PROP_CO2: tuple[int, int] = (3, 8)
 CGS2_PROP_ETVOC: tuple[int, int] = (3, 9)
 CGS2_PROP_NOISE_DECIBEL: tuple[int, int] = (10, 2)
 CGS2_PROP_ALARMS: tuple[int, int] = (11, 1)
+
+CGS2_MAX_ALARMS = 100
 
 CGS2_SENSOR_PROPS: set[tuple[int, int]] = {
     CGS2_PROP_RELATIVE_HUMIDITY,
@@ -93,6 +96,8 @@ class Cgs2Alarm:
     weekdays_raw: str
     tone: str
     snooze_raw: str
+    extra_fields: tuple[str, ...] = ()
+    json_extra: dict[str, Any] = field(default_factory=dict)
 
     @property
     def time(self) -> str:
@@ -150,14 +155,16 @@ class Cgs2Alarm:
         return None
 
     def dump(self) -> str:
-        return ','.join([
+        fields = [
             self.alarm_id,
             self.time_raw,
             '1' if self.enabled else '',
             self.weekdays_raw,
             self.tone,
             '1' if self.snooze else '',
-        ])
+        ]
+        fields.extend(self.extra_fields)
+        return ','.join(fields)
 
 
 def is_cgs2_model(model: Optional[str]) -> bool:
@@ -170,10 +177,23 @@ def is_cgs2_sensor_property(siid: int, piid: int) -> bool:
     return (siid, piid) in CGS2_SENSOR_PROPS
 
 
-def parse_cgs2_alarms(value: Any) -> list[Cgs2Alarm]:
+def parse_cgs2_alarms(
+    value: Any, *, strict: bool = False
+) -> list[Cgs2Alarm]:
     """Parse the cgllc.airm.cgs2 alarm-list property."""
-    if not isinstance(value, str) or not value:
+    if not isinstance(value, str):
+        if strict:
+            raise ValueError("alarm list is not a string")
         return []
+    value = value.strip()
+    if not value:
+        return []
+    if value.startswith("{"):
+        alarms = _parse_cgs2_json_alarms(value, strict=strict)
+        if strict:
+            _validate_unique_alarm_ids(alarms)
+        return alarms
+
     alarms: list[Cgs2Alarm] = []
     for raw_item in value.split(';'):
         item = raw_item.strip()
@@ -187,8 +207,18 @@ def parse_cgs2_alarms(value: Any) -> list[Cgs2Alarm]:
             or not fields[3].isdigit()
             or not fields[4]
         ):
+            if strict:
+                raise ValueError(f"invalid alarm entry: {item}")
             continue
         fields.extend([''] * (6 - len(fields)))
+        if strict:
+            try:
+                cgs2_time_to_raw(fields[1])
+                cgs2_weekdays_to_raw(int(fields[3]))
+                _validate_alarm_bool(fields[2])
+                _validate_alarm_bool(fields[5])
+            except ValueError as err:
+                raise ValueError(f"invalid alarm entry: {item}") from err
         alarms.append(Cgs2Alarm(
             alarm_id=fields[0],
             time_raw=fields[1],
@@ -196,13 +226,144 @@ def parse_cgs2_alarms(value: Any) -> list[Cgs2Alarm]:
             weekdays_raw=fields[3],
             tone=fields[4],
             snooze_raw=fields[5],
+            extra_fields=tuple(fields[6:]),
         ))
+    if strict:
+        _validate_unique_alarm_ids(alarms)
     return alarms
 
 
-def format_cgs2_alarms(alarms: list[Cgs2Alarm]) -> str:
+def format_cgs2_alarms(
+    alarms: list[Cgs2Alarm], *, source_value: Any = None
+) -> str:
     """Format alarm entries for the cgllc.airm.cgs2 alarms property."""
+    if isinstance(source_value, str) and source_value.strip().startswith("{"):
+        return _format_cgs2_json_alarms(alarms, source_value)
     return ''.join(f'{alarm.dump()};' for alarm in alarms)
+
+
+def _parse_cgs2_json_alarms(
+    value: str, *, strict: bool
+) -> list[Cgs2Alarm]:
+    """Parse the legacy JSON alarm representation used by some firmware."""
+    try:
+        document = json.loads(value)
+    except (TypeError, ValueError) as err:
+        if strict:
+            raise ValueError("invalid JSON alarm list") from err
+        return []
+    if not isinstance(document, dict):
+        if strict:
+            raise ValueError("invalid JSON alarm document")
+        return []
+    raw_alarms = document.get("alarms", document.get("alarm"))
+    if not isinstance(raw_alarms, list):
+        if strict:
+            raise ValueError("JSON alarm document has no alarm list")
+        return []
+
+    alarms: list[Cgs2Alarm] = []
+    known_fields = {
+        "local_id", "hhmmss", "enabled", "repeat", "ringtone", "delayable"
+    }
+    for raw_alarm in raw_alarms:
+        try:
+            if not isinstance(raw_alarm, dict):
+                raise ValueError("alarm is not an object")
+            alarm_id_value = raw_alarm.get("local_id", 0)
+            alarm_id = str(int(alarm_id_value or 0))
+            time_raw = cgs2_time_to_raw(raw_alarm.get("hhmmss", ""))
+            tone = str(raw_alarm.get("ringtone", "")).strip()
+            if not tone:
+                raise ValueError("alarm ringtone is empty")
+            alarms.append(Cgs2Alarm(
+                alarm_id=alarm_id,
+                time_raw=time_raw,
+                enabled_raw=(
+                    "1" if _validate_alarm_bool(raw_alarm.get("enabled")) else ""
+                ),
+                weekdays_raw=_json_repeat_to_weekday_mask(
+                    raw_alarm.get("repeat", "0")
+                ),
+                tone=tone,
+                snooze_raw=(
+                    "1"
+                    if _validate_alarm_bool(raw_alarm.get("delayable"))
+                    else ""
+                ),
+                json_extra={
+                    key: item
+                    for key, item in raw_alarm.items()
+                    if key not in known_fields
+                },
+            ))
+        except (TypeError, ValueError) as err:
+            if strict:
+                raise ValueError(f"invalid JSON alarm entry: {raw_alarm}") from err
+    return alarms
+
+
+def _format_cgs2_json_alarms(
+    alarms: list[Cgs2Alarm], source_value: str
+) -> str:
+    """Preserve the JSON protocol when the device returned JSON alarms."""
+    try:
+        document = json.loads(source_value)
+    except (TypeError, ValueError) as err:
+        raise ValueError("invalid source JSON alarm list") from err
+    if not isinstance(document, dict):
+        raise ValueError("invalid source JSON alarm document")
+    alarm_key = "alarms" if "alarms" in document else "alarm"
+    document[alarm_key] = [
+        {
+            **alarm.json_extra,
+            "enabled": 1 if alarm.enabled else 0,
+            "hhmmss": int(alarm.time_raw),
+            "delayable": 1 if alarm.snooze else 0,
+            "repeat": _weekday_mask_to_json_repeat(alarm.weekdays_raw),
+            "local_id": int(alarm.alarm_id),
+            "ringtone": alarm.tone,
+        }
+        for alarm in alarms
+    ]
+    return json.dumps(document, separators=(",", ":"), ensure_ascii=False)
+
+
+def _json_repeat_to_weekday_mask(value: Any) -> str:
+    """Convert JSON repeat day numbers (1=Monday) to the bit mask."""
+    if isinstance(value, int):
+        return cgs2_weekdays_to_raw(value)
+    if isinstance(value, list):
+        parts = value
+    else:
+        text = str(value).strip()
+        if text in {"", "0"}:
+            return "0"
+        parts = [part.strip() for part in text.split(",") if part.strip()]
+    try:
+        day_numbers = {int(part) for part in parts}
+    except (TypeError, ValueError) as err:
+        raise ValueError(f"invalid JSON alarm repeat: {value}") from err
+    if any(day < 1 or day > 7 for day in day_numbers):
+        raise ValueError(f"invalid JSON alarm repeat: {value}")
+    return str(sum(1 << (day - 1) for day in day_numbers))
+
+
+def _weekday_mask_to_json_repeat(value: Any) -> str:
+    """Convert the bit mask to JSON repeat day numbers."""
+    mask = int(cgs2_weekdays_to_raw(value))
+    return ",".join(
+        str(day_number)
+        for day_number in range(1, 8)
+        if mask & (1 << (day_number - 1))
+    ) or "0"
+
+
+def _validate_unique_alarm_ids(alarms: list[Cgs2Alarm]) -> None:
+    """Reject ambiguous alarm lists before they can be rewritten."""
+    alarm_ids = [alarm.alarm_id for alarm in alarms]
+    if len(alarm_ids) != len(set(alarm_ids)):
+        raise ValueError("alarm list contains duplicate IDs")
 
 
 def cgs2_time_to_raw(value: Any) -> str:
@@ -277,6 +438,8 @@ def build_cgs2_alarm(
     snooze: bool,
 ) -> Cgs2Alarm:
     """Build a new alarm entry."""
+    if len(alarms) >= CGS2_MAX_ALARMS:
+        raise ValueError(f"a maximum of {CGS2_MAX_ALARMS} alarms is supported")
     used_ids = {
         int(alarm.alarm_id)
         for alarm in alarms
@@ -335,3 +498,14 @@ def reorder_cgs2_alarm(
 
 def _raw_bool(value: Any) -> bool:
     return value in (True, 1, '1', 'true', 'True', 'on', 'On')
+
+
+def _validate_alarm_bool(value: Any) -> bool:
+    """Validate protocol booleans without silently normalizing bad data."""
+    true_values = (True, 1, '1', 'true', 'True', 'on', 'On')
+    false_values = (False, 0, '0', '', None, 'false', 'False', 'off', 'Off')
+    if value in true_values:
+        return True
+    if value in false_values:
+        return False
+    raise ValueError(f"invalid alarm boolean: {value}")

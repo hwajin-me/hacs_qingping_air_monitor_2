@@ -15,6 +15,21 @@ Add **Qingping Air Monitor 2** from Home Assistant integrations and enter:
 The integration validates `miIO.info` before saving and rejects every model
 except `cgllc.airm.cgs2`.
 
+Alarm forms use Home Assistant native controls: a time picker, multi-select
+weekday dropdown, ringtone dropdown, and boolean toggles. English and Korean
+flow translations are included.
+
+Restarting Home Assistant does not copy a changed source checkout into its
+configuration directory. After a manual update, install the component first:
+
+```sh
+./install.sh /path/to/home-assistant-config
+```
+
+Then restart Home Assistant and confirm that the integration page reports
+version `0.1.11` or newer. HACS users should download the updated integration
+before restarting.
+
 All reads and writes are sent directly to UDP port `54321` on the configured
 device. Xiaomi account login, OAuth, MQTT, central gateway, and Cloud fallback
 are not implemented or used. Home Assistant must be able to receive UDP replies
@@ -25,7 +40,7 @@ from the monitor; routed VLANs may require firewall or NAT configuration.
 - Humidity
 - Temperature
 - CO2
-- eTVOC
+- eTVOC index
 - Sound noise decibel
 - PM2.5
 - PM10
@@ -44,11 +59,19 @@ Cuckoo, Digital Ringtone, Digital Ringtone 2, and Telephone Ringtone. Ringtone
 preview is not exposed because the device's local MIoT specification has no
 playback action; the Mi Home plugin previews remote audio on the phone instead.
 
+The device reports eTVOC as a unitless VOC index. It is intentionally not
+labelled as µg/m³ because the monitor's configured display unit is a separate
+MIoT property and requires a nonlinear conversion.
+
 ## Alarm Management
 
 Use **Configure → Manage alarms** on the integration entry to add, update,
 reorder, or delete alarms. Alarm deletion is available only in this config
 flow and is not exposed as an entity or service.
+
+Both alarm wire formats used by device firmware (CSV and JSON) are supported.
+The integration preserves the format and unknown fields returned by the device
+when changing an alarm.
 
 Adding and updating are also available as services:
 

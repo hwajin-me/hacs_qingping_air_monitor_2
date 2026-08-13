@@ -69,6 +69,21 @@ async def test_client_validates_model_and_reads_supported_properties(
     assert all(param["did"] == "miot" for param in params)
 
 
+async def test_client_ignores_success_responses_without_values(
+    hass, fake_device
+):
+    client = QingpingLocalClient(hass, "192.168.1.10", "0" * 32)
+    client._device.send = lambda method, params: [
+        {"siid": 3, "piid": 7, "code": 0, "value": None},
+        {"siid": 11, "piid": 1, "code": 0, "value": ""},
+    ]
+
+    values = await client.async_get_properties()
+
+    assert CGS2_PROP_TEMPERATURE not in values
+    assert values[CGS2_PROP_ALARMS] == ""
+
+
 async def test_client_rejects_other_models(hass, fake_device):
     client = QingpingLocalClient(hass, "192.168.1.10", "0" * 32)
     client._device.info_result.model = "other.device"
@@ -102,3 +117,23 @@ async def test_alarm_write_uses_local_set_properties(hass, fake_device):
         "piid": 1,
         "value": "1,81000,1,31,6e70b659,;",
     }]
+
+
+@pytest.mark.parametrize("method", ["get_properties", "set_properties"])
+async def test_client_normalizes_protocol_value_errors(
+    hass, fake_device, method
+):
+    client = QingpingLocalClient(hass, "192.168.1.10", "0" * 32)
+
+    def raise_value_error(called_method, params):
+        if called_method == method:
+            raise ValueError("malformed protocol response")
+        return []
+
+    client._device.send = raise_value_error
+
+    with pytest.raises(DeviceException):
+        if method == "get_properties":
+            await client.async_get_properties()
+        else:
+            await client.async_set_property(11, 1, "")

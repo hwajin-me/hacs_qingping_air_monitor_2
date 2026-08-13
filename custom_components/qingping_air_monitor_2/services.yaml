@@ -15,10 +15,31 @@ add_alarm:
         time:
     weekdays:
       name: Weekdays
-      description: Comma-separated weekdays, for example mon,tue,wed,thu,fri.
-      default: mon,tue,wed,thu,fri
+      description: Weekdays on which the alarm repeats.
+      default:
+        - mon
+        - tue
+        - wed
+        - thu
+        - fri
       selector:
-        text:
+        select:
+          multiple: true
+          options:
+            - label: Monday
+              value: mon
+            - label: Tuesday
+              value: tue
+            - label: Wednesday
+              value: wed
+            - label: Thursday
+              value: thu
+            - label: Friday
+              value: fri
+            - label: Saturday
+              value: sat
+            - label: Sunday
+              value: sun
     tone:
       name: Tone
       description: Ringtone hash or supported name such as beep.
@@ -56,9 +77,25 @@ update_alarm:
         time:
     weekdays:
       name: Weekdays
-      description: Comma-separated weekdays, for example mon,tue,wed,thu,fri.
+      description: Weekdays on which the alarm repeats.
       selector:
-        text:
+        select:
+          multiple: true
+          options:
+            - label: Monday
+              value: mon
+            - label: Tuesday
+              value: tue
+            - label: Wednesday
+              value: wed
+            - label: Thursday
+              value: thu
+            - label: Friday
+              value: fri
+            - label: Saturday
+              value: sat
+            - label: Sunday
+              value: sun
     tone:
       name: Tone
       description: Ringtone hash or supported name such as beep.

@@ -10,16 +10,41 @@
           "host": "IP address",
           "token": "32-character miIO token",
           "pull_interval": "Pull interval (seconds)"
+        },
+        "data_description": {
+          "host": "The monitor's current LAN address or hostname.",
+          "token": "The 16-byte local miIO token written as 32 hexadecimal characters.",
+          "pull_interval": "How often Home Assistant requests fresh measurements."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Local credentials required",
+        "description": "Enter the local IP address and miIO token. This is required when migrating from the old cloud-based integration or replacing an invalid token.",
+        "data": {
+          "name": "Name",
+          "host": "IP address",
+          "token": "32-character miIO token",
+          "pull_interval": "Pull interval (seconds)"
+        },
+        "data_description": {
+          "host": "The monitor's current LAN address or hostname.",
+          "token": "The 16-byte local miIO token written as 32 hexadecimal characters.",
+          "pull_interval": "How often Home Assistant requests fresh measurements."
         }
       }
     },
     "error": {
       "cannot_connect": "Could not connect locally. Check the IP address, token, and UDP port 54321.",
       "invalid_token": "The token must contain exactly 32 hexadecimal characters.",
-      "unsupported_device": "The device is not a Qingping Air Monitor 2 (cgllc.airm.cgs2)."
+      "unsupported_device": "The device is not a Qingping Air Monitor 2 (cgllc.airm.cgs2).",
+      "wrong_device": "The new connection points to a different physical device.",
+      "invalid_name": "Enter a name for this monitor.",
+      "invalid_host": "Enter the monitor's IP address or hostname."
     },
     "abort": {
-      "already_configured": "This Qingping Air Monitor 2 is already configured."
+      "already_configured": "This Qingping Air Monitor 2 is already configured.",
+      "reauth_successful": "Local credentials were updated successfully.",
+      "reauth_entry_missing": "The config entry no longer exists."
     }
   },
   "options": {
@@ -29,6 +54,10 @@
         "menu_options": {
           "connection": "Local connection",
           "alarms": "Manage alarms"
+        },
+        "menu_option_descriptions": {
+          "connection": "Change the network address, token, name, or polling interval.",
+          "alarms": "Add, edit, reorder, or delete alarms stored on the monitor."
         }
       },
       "connection": {
@@ -39,6 +68,11 @@
           "host": "IP address",
           "token": "32-character miIO token",
           "pull_interval": "Pull interval (seconds)"
+        },
+        "data_description": {
+          "host": "The monitor's current LAN address or hostname.",
+          "token": "The 16-byte local miIO token written as 32 hexadecimal characters.",
+          "pull_interval": "How often Home Assistant requests fresh measurements."
         }
       },
       "alarms": {
@@ -58,6 +92,10 @@
           "tone": "Tone",
           "enabled": "Enabled",
           "snooze": "Snooze"
+        },
+        "data_description": {
+          "weekdays": "Leave all days unselected for a one-time alarm.",
+          "snooze": "Allow this alarm to be delayed from the monitor."
         }
       },
       "update_alarm": {
@@ -74,6 +112,10 @@
           "tone": "Tone",
           "enabled": "Enabled",
           "snooze": "Snooze"
+        },
+        "data_description": {
+          "weekdays": "Leave all days unselected for a one-time alarm.",
+          "snooze": "Allow this alarm to be delayed from the monitor."
         }
       },
       "reorder_alarm": {
@@ -85,8 +127,10 @@
       },
       "delete_alarm": {
         "title": "Delete alarm",
+        "description": "Deletion is permanent and is written directly to the monitor.",
         "data": {
-          "alarm_id": "Alarm"
+          "alarm_id": "Alarm",
+          "confirm_delete": "Confirm deletion"
         }
       }
     },
@@ -95,11 +139,43 @@
       "invalid_token": "The token must contain exactly 32 hexadecimal characters.",
       "unsupported_device": "The device is not a Qingping Air Monitor 2 (cgllc.airm.cgs2).",
       "wrong_device": "The new connection points to a different physical device.",
-      "alarm_operation_failed": "The local alarm operation failed."
+      "alarm_operation_failed": "The local alarm operation failed.",
+      "invalid_name": "Enter a name for this monitor.",
+      "invalid_host": "Enter the monitor's IP address or hostname.",
+      "delete_not_confirmed": "Confirm deletion before continuing."
     },
     "abort": {
       "no_alarms": "No alarms are configured on this monitor.",
-      "not_enough_alarms": "At least two alarms are required to change their order."
+      "not_enough_alarms": "At least two alarms are required to change their order.",
+      "invalid_alarm_data": "The monitor returned malformed alarm data, so it was not changed.",
+      "entry_not_loaded": "The monitor is not currently loaded. Fix the local connection before managing alarms.",
+      "alarm_operation_successful": "The alarm operation completed successfully.",
+      "connection_updated": "The local connection settings were updated successfully."
+    }
+  },
+  "selector": {
+    "weekday": {
+      "options": {
+        "mon": "Monday",
+        "tue": "Tuesday",
+        "wed": "Wednesday",
+        "thu": "Thursday",
+        "fri": "Friday",
+        "sat": "Saturday",
+        "sun": "Sunday"
+      }
+    },
+    "alarm_tone": {
+      "options": {
+        "1d019fd6": "Exotic Guitar",
+        "6e70b659": "Lively Piano",
+        "8f004886": "Story Piano",
+        "fdc366a5": "Beep",
+        "ea2d4c02": "Cuckoo",
+        "0961bb77": "Digital Ringtone",
+        "ba2c2c8c": "Digital Ringtone 2",
+        "791bacb3": "Telephone Ringtone"
+      }
     }
   }
 }

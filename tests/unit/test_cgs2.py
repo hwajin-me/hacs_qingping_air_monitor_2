@@ -1,6 +1,7 @@
 """Unit tests for Qingping Air Monitor 2 alarm helpers."""
 
 import importlib.util
+import json
 import sys
 from pathlib import Path
 
@@ -68,6 +69,67 @@ def test_alarm_round_trip_preserves_wire_format():
     assert cgs2.format_cgs2_alarms(cgs2.parse_cgs2_alarms(raw)) == raw
 
 
+def test_json_alarm_protocol_is_parsed_and_preserved():
+    cgs2 = _load_cgs2()
+    raw = json.dumps({
+        "protocol": 1,
+        "alarms": [{
+            "local_id": 7,
+            "hhmmss": 73000,
+            "enabled": 1,
+            "repeat": "1,3,5",
+            "ringtone": "fdc366a5",
+            "delayable": 0,
+            "future_field": "preserve-me",
+        }],
+    })
+
+    alarms = cgs2.parse_cgs2_alarms(raw, strict=True)
+
+    assert len(alarms) == 1
+    assert alarms[0].alarm_id == "7"
+    assert alarms[0].time == "07:30"
+    assert alarms[0].weekdays_raw == "21"
+    alarms[0].enabled_raw = ""
+    formatted = json.loads(
+        cgs2.format_cgs2_alarms(alarms, source_value=raw)
+    )
+    assert formatted["protocol"] == 1
+    assert formatted["alarms"][0] == {
+        "future_field": "preserve-me",
+        "enabled": 0,
+        "hhmmss": 73000,
+        "delayable": 0,
+        "repeat": "1,3,5",
+        "local_id": 7,
+        "ringtone": "fdc366a5",
+    }
+
+
+def test_strict_alarm_parsing_refuses_data_loss():
+    cgs2 = _load_cgs2()
+    raw = "1,73000,1,31,fdc366a5,,future;BROKEN;"
+
+    assert cgs2.parse_cgs2_alarms(raw)[0].extra_fields == ("future",)
+    with pytest.raises(ValueError, match="invalid alarm entry"):
+        cgs2.parse_cgs2_alarms(raw, strict=True)
+
+    for invalid in (
+        "1,250000,1,31,fdc366a5,;",
+        "1,73000,2,31,fdc366a5,;",
+        "1,73000,1,255,fdc366a5,;",
+        "1,73000,1,31,fdc366a5,2;",
+    ):
+        with pytest.raises(ValueError, match="invalid alarm entry"):
+            cgs2.parse_cgs2_alarms(invalid, strict=True)
+
+    with pytest.raises(ValueError, match="duplicate IDs"):
+        cgs2.parse_cgs2_alarms(
+            "1,70000,1,31,fdc366a5,;1,80000,1,31,fdc366a5,;",
+            strict=True,
+        )
+
+
 def test_official_ringtone_names_map_to_wire_hashes():
     cgs2 = _load_cgs2()
 
@@ -103,6 +165,19 @@ def test_build_alarm_uses_first_available_id_and_normalizes_inputs():
     assert alarm.time_raw == "81000"
     assert alarm.weekdays_raw == "21"
     assert alarm.dump() == "2,81000,1,21,6e70b659,"
+
+
+def test_build_alarm_enforces_device_limit():
+    cgs2 = _load_cgs2()
+    alarms = [
+        cgs2.Cgs2Alarm(str(index), "70000", "1", "31", "fdc366a5", "")
+        for index in range(1, 101)
+    ]
+
+    with pytest.raises(ValueError, match="maximum of 100"):
+        cgs2.build_cgs2_alarm(
+            alarms, "08:00", ["mon"], "fdc366a5", True, False
+        )
 
 
 def test_remove_alarm_by_id_or_time():

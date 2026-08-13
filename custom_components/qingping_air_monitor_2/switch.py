@@ -31,7 +31,7 @@ async def async_setup_entry(
 ) -> None:
     """Set up enabled and snooze switches for every alarm."""
     coordinator = get_coordinator(hass, entry.entry_id)
-    device_unique_id = coordinator.device_info.mac_address.replace(":", "")
+    device_unique_id = coordinator.device_unique_id
     entity_registry = er.async_get(hass)
     for alarm in parse_cgs2_alarms(
         coordinator.data.get(CGS2_PROP_ALARMS, "")
@@ -84,7 +84,7 @@ class QingpingAlarmSwitch(
         super().__init__(coordinator)
         self._alarm_id = alarm_id
         self._field = field
-        device_unique_id = coordinator.device_info.mac_address.replace(":", "")
+        device_unique_id = coordinator.device_unique_id
         self._attr_unique_id = (
             f"{device_unique_id}_alarm_{alarm_id}_{field}")
         self._attr_name = self._display_name()
@@ -99,7 +99,11 @@ class QingpingAlarmSwitch(
     @property
     def available(self) -> bool:
         """Return unavailable after this alarm is deleted."""
-        return super().available and self._alarm() is not None
+        return (
+            super().available
+            and self.coordinator.is_property_available(CGS2_PROP_ALARMS)
+            and self._alarm() is not None
+        )
 
     @property
     def is_on(self) -> bool | None:

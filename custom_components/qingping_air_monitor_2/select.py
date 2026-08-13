@@ -30,7 +30,7 @@ async def async_setup_entry(
 ) -> None:
     """Set up an editable tone select for every alarm."""
     coordinator = get_coordinator(hass, entry.entry_id)
-    device_unique_id = coordinator.device_info.mac_address.replace(":", "")
+    device_unique_id = coordinator.device_unique_id
     entity_registry = er.async_get(hass)
     for alarm in parse_cgs2_alarms(
         coordinator.data.get(CGS2_PROP_ALARMS, "")
@@ -79,7 +79,7 @@ class QingpingAlarmToneSelect(
     ) -> None:
         super().__init__(coordinator)
         self._alarm_id = alarm_id
-        device_unique_id = coordinator.device_info.mac_address.replace(":", "")
+        device_unique_id = coordinator.device_unique_id
         self._attr_unique_id = (
             f"{device_unique_id}_alarm_{alarm_id}_tone")
         self._attr_name = f"Alarm {alarm_id} Tone"
@@ -94,15 +94,21 @@ class QingpingAlarmToneSelect(
     @property
     def available(self) -> bool:
         """Return unavailable after this alarm is deleted."""
-        return super().available and self._alarm() is not None
+        return (
+            super().available
+            and self.coordinator.is_property_available(CGS2_PROP_ALARMS)
+            and self._alarm() is not None
+        )
 
     @property
     def options(self) -> list[str]:
         """Return official tones and preserve an unknown current hash."""
         options = list(CGS2_TONE_NAMES.values())
         alarm = self._alarm()
-        if alarm and alarm.tone not in CGS2_TONE_NAMES:
-            options.append(alarm.tone)
+        if alarm:
+            current = CGS2_TONE_NAMES.get(alarm.tone, alarm.tone)
+            if current not in options:
+                options.append(current)
         return options
 
     @property

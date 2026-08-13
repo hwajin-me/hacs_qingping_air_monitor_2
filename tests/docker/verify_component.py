@@ -8,6 +8,8 @@ from pathlib import Path
 import sys
 
 from homeassistant.const import CONF_HOST, CONF_NAME, CONF_TOKEN
+from homeassistant.helpers import config_validation as cv
+import voluptuous_serialize
 
 CONFIG_ROOT = Path("/config")
 COMPONENT_ROOT = CONFIG_ROOT / "custom_components" / "qingping_air_monitor_2"
@@ -42,6 +44,19 @@ def main() -> None:
     schema = config_flow._connection_schema({})
     fields = {str(field) for field in schema.schema}
     assert fields == {CONF_NAME, CONF_HOST, CONF_TOKEN, "pull_interval"}
+
+    alarm_schema = config_flow._alarm_details_schema({})
+    serialized = voluptuous_serialize.convert(
+        alarm_schema, custom_serializer=cv.custom_serializer
+    )
+    selectors = {
+        field["name"]: field["selector"] for field in serialized
+    }
+    assert selectors["time"] == {"time": {}}
+    assert selectors["weekdays"]["select"]["multiple"] is True
+    assert selectors["tone"]["select"]["mode"] == "dropdown"
+    assert selectors["enabled"] == {"boolean": {}}
+    assert selectors["snooze"] == {"boolean": {}}
 
     print("Qingping Air Monitor 2 component verification passed")
 

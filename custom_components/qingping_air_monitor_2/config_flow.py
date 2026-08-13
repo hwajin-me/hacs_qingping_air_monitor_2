@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+import logging
 from typing import Any
 
 import voluptuous as vol
 
 from homeassistant import config_entries
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.const import CONF_HOST, CONF_NAME, CONF_TOKEN
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.data_entry_flow import AbortFlow
@@ -20,7 +21,6 @@ from . import get_coordinator
 from .cgs2 import (
     CGS2_PROP_ALARMS,
     CGS2_TONE_NAMES,
-    CGS2_WEEKDAY_NAMES,
     CGS2_WEEKDAYS,
     Cgs2Alarm,
     parse_cgs2_alarms,
@@ -53,34 +53,108 @@ from .local_client import (
     UnsupportedDeviceError,
 )
 
+_LOGGER = logging.getLogger(__name__)
+
 TOKEN_VALIDATOR = vol.All(
     cv.string,
     vol.Match(r"^[0-9a-fA-F]{32}$"),
 )
 
 TIME_SELECTOR = selector.TimeSelector()
-WEEKDAYS_MULTI_SELECT = cv.multi_select({
-    day: CGS2_WEEKDAY_NAMES[day]
-    for _, day in CGS2_WEEKDAYS
-})
-TONE_SELECT = vol.In({
-    name: name
-    for name in CGS2_TONE_NAMES.values()
-})
+WEEKDAYS_MULTI_SELECT = selector.SelectSelector(
+    selector.SelectSelectorConfig(
+        options=[day for _, day in CGS2_WEEKDAYS],
+        multiple=True,
+        mode=selector.SelectSelectorMode.DROPDOWN,
+        translation_key="weekday",
+    )
+)
+TONE_SELECT = selector.SelectSelector(
+    selector.SelectSelectorConfig(
+        options=list(CGS2_TONE_NAMES),
+        mode=selector.SelectSelectorMode.DROPDOWN,
+        translation_key="alarm_tone",
+    )
+)
+BOOLEAN_SELECTOR = selector.BooleanSelector()
+CONFIRM_DELETE = "confirm_delete"
+
+
+def _tone_selector(current: str | None = None) -> selector.SelectSelector:
+    """Return a tone dropdown that retains an unknown device tone."""
+    if not current or current in CGS2_TONE_NAMES:
+        return TONE_SELECT
+    # A translation-key selector requires every option to have a translation.
+    # Firmware can return a future/unknown ringtone hash, so use explicit
+    # labels in that exceptional case instead of rendering a missing-key token.
+    return selector.SelectSelector(
+        selector.SelectSelectorConfig(
+            options=[
+                {"value": tone, "label": label}
+                for tone, label in CGS2_TONE_NAMES.items()
+            ] + [{"value": current, "label": current}],
+            mode=selector.SelectSelectorMode.DROPDOWN,
+        )
+    )
+
+
+def _choice_selector(choices: dict[str, str]) -> selector.SelectSelector:
+    """Return a labelled native dropdown for dynamic flow choices."""
+    return selector.SelectSelector(
+        selector.SelectSelectorConfig(
+            options=[
+                {"value": value, "label": label}
+                for value, label in choices.items()
+            ],
+            mode=selector.SelectSelectorMode.DROPDOWN,
+        )
+    )
+
+
+def _alarm_details_schema(
+    defaults: dict[str, Any], *, current_tone: str | None = None
+) -> vol.Schema:
+    """Build an alarm form using only frontend-native selectors."""
+    return vol.Schema({
+        vol.Required(
+            ATTR_TIME, default=defaults.get(ATTR_TIME, "07:00:00")
+        ): TIME_SELECTOR,
+        vol.Required(
+            ATTR_WEEKDAYS,
+            default=defaults.get(
+                ATTR_WEEKDAYS,
+                ["mon", "tue", "wed", "thu", "fri"],
+            ),
+        ): WEEKDAYS_MULTI_SELECT,
+        vol.Required(
+            ATTR_TONE, default=defaults.get(ATTR_TONE, "fdc366a5")
+        ): _tone_selector(current_tone),
+        vol.Required(
+            ATTR_ENABLED, default=defaults.get(ATTR_ENABLED, True)
+        ): BOOLEAN_SELECTOR,
+        vol.Required(
+            ATTR_SNOOZE, default=defaults.get(ATTR_SNOOZE, False)
+        ): BOOLEAN_SELECTOR,
+    })
 
 
 def _connection_schema(defaults: dict[str, Any]) -> vol.Schema:
     return vol.Schema({
         vol.Required(
             CONF_NAME, default=defaults.get(CONF_NAME, NAME)
-        ): selector.TextSelector(),
+        ): selector.TextSelector(selector.TextSelectorConfig(
+            autocomplete="off",
+        )),
         vol.Required(
             CONF_HOST, default=defaults.get(CONF_HOST, "")
-        ): selector.TextSelector(),
+        ): selector.TextSelector(selector.TextSelectorConfig(
+            autocomplete="off",
+        )),
         vol.Required(
             CONF_TOKEN, default=defaults.get(CONF_TOKEN, "")
         ): selector.TextSelector(selector.TextSelectorConfig(
             type=selector.TextSelectorType.PASSWORD,
+            autocomplete="current-password",
         )),
         vol.Required(
             CONF_PULL_INTERVAL,
@@ -102,6 +176,36 @@ def _has_valid_token(data: dict[str, Any]) -> bool:
     return True
 
 
+def _normalize_connection_input(data: dict[str, Any]) -> dict[str, Any]:
+    """Normalize form text without changing selector value types."""
+    normalized = dict(data)
+    for key in (CONF_NAME, CONF_HOST, CONF_TOKEN):
+        if key in normalized:
+            normalized[key] = str(normalized[key]).strip()
+    return normalized
+
+
+def _connection_errors(data: dict[str, Any]) -> dict[str, str]:
+    """Validate local fields before attempting network I/O."""
+    errors: dict[str, str] = {}
+    if not data.get(CONF_NAME):
+        errors[CONF_NAME] = "invalid_name"
+    if not data.get(CONF_HOST):
+        errors[CONF_HOST] = "invalid_host"
+    if not _has_valid_token(data):
+        errors[CONF_TOKEN] = "invalid_token"
+    return errors
+
+
+def _is_mac_unique_id(value: str | None) -> bool:
+    """Return whether a config-entry unique ID is a normalized MAC."""
+    return bool(
+        value
+        and len(value) == 12
+        and all(character in "0123456789abcdefABCDEF" for character in value)
+    )
+
+
 async def _async_validate_connection(
     hass: HomeAssistant, data: dict[str, Any]
 ) -> QingpingDeviceInfo:
@@ -119,7 +223,7 @@ class QingpingAirMonitor2ConfigFlow(
     """Configure one monitor by local IP and token."""
 
     VERSION = 2
-    MINOR_VERSION = 0
+    MINOR_VERSION = 1
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
@@ -127,9 +231,9 @@ class QingpingAirMonitor2ConfigFlow(
         """Validate local connectivity and create an entry."""
         errors: dict[str, str] = {}
         if user_input is not None:
-            if not _has_valid_token(user_input):
-                errors[CONF_TOKEN] = "invalid_token"
-            else:
+            user_input = _normalize_connection_input(user_input)
+            errors = _connection_errors(user_input)
+            if not errors:
                 try:
                     info = await _async_validate_connection(
                         self.hass, user_input)
@@ -141,9 +245,30 @@ class QingpingAirMonitor2ConfigFlow(
                 unique_id = info.mac_address.replace(":", "")
                 if not unique_id:
                     unique_id = user_input[CONF_HOST]
-                await self.async_set_unique_id(unique_id)
-                self._abort_if_unique_id_configured(
-                    updates={CONF_HOST: user_input[CONF_HOST]})
+                existing_entry = await self.async_set_unique_id(unique_id)
+                if existing_entry is not None:
+                    was_retrying = (
+                        existing_entry.state is ConfigEntryState.SETUP_RETRY
+                    )
+                    self.hass.config_entries.async_update_entry(
+                        existing_entry,
+                        title=user_input[CONF_NAME],
+                        data={
+                            CONF_HOST: user_input[CONF_HOST],
+                            CONF_TOKEN: user_input[CONF_TOKEN],
+                            CONF_PULL_INTERVAL: int(
+                                user_input[CONF_PULL_INTERVAL]
+                            ),
+                            "model": MODEL,
+                            "mac_address": info.mac_address,
+                        },
+                        options={},
+                    )
+                    if was_retrying:
+                        self.hass.config_entries.async_schedule_reload(
+                            existing_entry.entry_id
+                        )
+                    return self.async_abort(reason="already_configured")
                 return self.async_create_entry(
                     title=user_input[CONF_NAME],
                     data={
@@ -160,6 +285,79 @@ class QingpingAirMonitor2ConfigFlow(
             step_id="user",
             data_schema=_connection_schema(user_input or {}),
             errors=errors,
+        )
+
+    async def async_step_reauth(
+        self, entry_data: dict[str, Any]
+    ):
+        """Collect local credentials for a legacy or invalid entry."""
+        return await self.async_step_reauth_confirm()
+
+    async def async_step_reauth_confirm(
+        self, user_input: dict[str, Any] | None = None
+    ):
+        """Validate and store replacement local credentials."""
+        entry = self.hass.config_entries.async_get_entry(
+            self.context["entry_id"]
+        )
+        if entry is None:
+            return self.async_abort(reason="reauth_entry_missing")
+        defaults = {
+            **entry.data,
+            **entry.options,
+            CONF_NAME: entry.title,
+        }
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            user_input = _normalize_connection_input(user_input)
+            errors = _connection_errors(user_input)
+            if not errors:
+                try:
+                    info = await _async_validate_connection(
+                        self.hass, user_input
+                    )
+                except UnsupportedDeviceError:
+                    errors["base"] = "unsupported_device"
+                except DeviceException:
+                    errors["base"] = "cannot_connect"
+            if not errors:
+                unique_id = (
+                    info.mac_address.replace(":", "")
+                    or user_input[CONF_HOST]
+                )
+                if (
+                    _is_mac_unique_id(entry.unique_id)
+                    and unique_id.lower() != entry.unique_id.lower()
+                ):
+                    errors["base"] = "wrong_device"
+                else:
+                    was_loaded = entry.state is ConfigEntryState.LOADED
+                    self.hass.config_entries.async_update_entry(
+                        entry,
+                        unique_id=unique_id,
+                        title=user_input[CONF_NAME],
+                        data={
+                            CONF_HOST: user_input[CONF_HOST],
+                            CONF_TOKEN: user_input[CONF_TOKEN],
+                            CONF_PULL_INTERVAL: int(
+                                user_input[CONF_PULL_INTERVAL]
+                            ),
+                            "model": MODEL,
+                            "mac_address": info.mac_address,
+                        },
+                        options={},
+                    )
+                    if not was_loaded:
+                        self.hass.config_entries.async_schedule_reload(
+                            entry.entry_id
+                        )
+                    return self.async_abort(reason="reauth_successful")
+            defaults = user_input
+        return self.async_show_form(
+            step_id="reauth_confirm",
+            data_schema=_connection_schema(defaults),
+            errors=errors,
+            last_step=True,
         )
 
     @staticmethod
@@ -196,9 +394,9 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
         }
         errors: dict[str, str] = {}
         if user_input is not None:
-            if not _has_valid_token(user_input):
-                errors[CONF_TOKEN] = "invalid_token"
-            else:
+            user_input = _normalize_connection_input(user_input)
+            errors = _connection_errors(user_input)
+            if not errors:
                 try:
                     info = await _async_validate_connection(
                         self.hass, user_input)
@@ -207,24 +405,39 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                 except DeviceException:
                     errors["base"] = "cannot_connect"
             if not errors:
-                unique_id = info.mac_address.replace(":", "")
+                unique_id = (
+                    info.mac_address.replace(":", "")
+                    or user_input[CONF_HOST]
+                )
                 if (
-                    self._config_entry.unique_id
-                    and unique_id != self._config_entry.unique_id
+                    _is_mac_unique_id(self._config_entry.unique_id)
+                    and unique_id.lower()
+                    != self._config_entry.unique_id.lower()
                 ):
                     errors["base"] = "wrong_device"
                 else:
+                    was_loaded = (
+                        self._config_entry.state is ConfigEntryState.LOADED
+                    )
                     self.hass.config_entries.async_update_entry(
-                        self._config_entry, title=user_input[CONF_NAME])
-                    return self.async_create_entry(
-                        title="",
+                        self._config_entry,
+                        title=user_input[CONF_NAME],
+                        unique_id=unique_id,
                         data={
                             CONF_HOST: user_input[CONF_HOST],
                             CONF_TOKEN: user_input[CONF_TOKEN],
                             CONF_PULL_INTERVAL:
                                 int(user_input[CONF_PULL_INTERVAL]),
+                            "model": MODEL,
+                            "mac_address": info.mac_address,
                         },
+                        options={},
                     )
+                    if not was_loaded:
+                        self.hass.config_entries.async_schedule_reload(
+                            self._config_entry.entry_id
+                        )
+                    return self.async_abort(reason="connection_updated")
             defaults = user_input
         return self.async_show_form(
             step_id="connection",
@@ -236,6 +449,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
     async def async_step_alarms(
         self, user_input: dict[str, Any] | None = None
     ):
+        self._coordinator()
         return self.async_show_menu(
             step_id="alarms",
             menu_options=[
@@ -249,16 +463,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
     async def async_step_add_alarm(
         self, user_input: dict[str, Any] | None = None
     ):
-        schema = vol.Schema({
-            vol.Required(ATTR_TIME): TIME_SELECTOR,
-            vol.Optional(
-                ATTR_WEEKDAYS,
-                default=["mon", "tue", "wed", "thu", "fri"],
-            ): WEEKDAYS_MULTI_SELECT,
-            vol.Optional(ATTR_TONE, default="Beep"): TONE_SELECT,
-            vol.Optional(ATTR_ENABLED, default=True): cv.boolean,
-            vol.Optional(ATTR_SNOOZE, default=False): cv.boolean,
-        })
+        schema = _alarm_details_schema(user_input or {})
         if user_input is None:
             return self.async_show_form(
                 step_id=SERVICE_ADD_ALARM,
@@ -266,7 +471,10 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                 last_step=True,
             )
         return await self._async_call_alarm_service(
-            SERVICE_ADD_ALARM, user_input, schema)
+            SERVICE_ADD_ALARM,
+            user_input,
+            _alarm_details_schema(user_input),
+        )
 
     async def async_step_update_alarm(
         self, user_input: dict[str, Any] | None = None
@@ -275,7 +483,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
         if not alarms:
             raise AbortFlow(reason="no_alarms")
         schema = vol.Schema({
-            vol.Required(ATTR_ALARM_ID): vol.In(alarms),
+            vol.Required(ATTR_ALARM_ID): _choice_selector(alarms),
         })
         if user_input is None:
             return self.async_show_form(
@@ -297,24 +505,17 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
         )
         if alarm is None:
             raise AbortFlow(reason="no_alarms")
-        tone_name = CGS2_TONE_NAMES.get(alarm.tone, alarm.tone)
-        tone_select = TONE_SELECT
-        if tone_name not in TONE_SELECT.container:
-            tone_select = vol.In({
-                **{name: name for name in CGS2_TONE_NAMES.values()},
-                tone_name: tone_name,
-            })
-        schema = vol.Schema({
-            vol.Required(
-                ATTR_TIME, default=f"{alarm.time}:00"
-            ): TIME_SELECTOR,
-            vol.Required(
-                ATTR_WEEKDAYS, default=alarm.weekday_keys
-            ): WEEKDAYS_MULTI_SELECT,
-            vol.Required(ATTR_TONE, default=tone_name): tone_select,
-            vol.Required(ATTR_ENABLED, default=alarm.enabled): cv.boolean,
-            vol.Required(ATTR_SNOOZE, default=alarm.snooze): cv.boolean,
-        })
+        defaults = user_input or {
+            ATTR_TIME: f"{alarm.time}:00",
+            ATTR_WEEKDAYS: alarm.weekday_keys,
+            ATTR_TONE: alarm.tone,
+            ATTR_ENABLED: alarm.enabled,
+            ATTR_SNOOZE: alarm.snooze,
+        }
+        schema = _alarm_details_schema(
+            defaults,
+            current_tone=alarm.tone,
+        )
         if user_input is None:
             return self.async_show_form(
                 step_id="update_alarm_details",
@@ -324,7 +525,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
         return await self._async_call_alarm_service(
             SERVICE_UPDATE_ALARM,
             {ATTR_ALARM_ID: alarm.alarm_id, **user_input},
-            schema,
+            _alarm_details_schema(user_input, current_tone=alarm.tone),
             step_id="update_alarm_details",
         )
 
@@ -335,12 +536,28 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
         if not alarms:
             raise AbortFlow(reason="no_alarms")
         schema = vol.Schema({
-            vol.Required(ATTR_ALARM_ID): vol.In(alarms),
+            vol.Required(ATTR_ALARM_ID): _choice_selector(alarms),
+            vol.Required(CONFIRM_DELETE, default=False): BOOLEAN_SELECTOR,
         })
         if user_input is None:
             return self.async_show_form(
                 step_id=STEP_DELETE_ALARM,
                 data_schema=schema,
+                last_step=True,
+            )
+        if not user_input[CONFIRM_DELETE]:
+            return self.async_show_form(
+                step_id=STEP_DELETE_ALARM,
+                data_schema=vol.Schema({
+                    vol.Required(
+                        ATTR_ALARM_ID,
+                        default=user_input[ATTR_ALARM_ID],
+                    ): _choice_selector(alarms),
+                    vol.Required(
+                        CONFIRM_DELETE, default=False
+                    ): BOOLEAN_SELECTOR,
+                }),
+                errors={CONFIRM_DELETE: "delete_not_confirmed"},
                 last_step=True,
             )
         alarm_id = user_input[ATTR_ALARM_ID]
@@ -362,13 +579,13 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
             raise AbortFlow(reason="not_enough_alarms")
         choices = self._alarm_choices(alarms)
         schema = vol.Schema({
-            vol.Required(ATTR_ALARM_ID): vol.In(choices),
+            vol.Required(ATTR_ALARM_ID): _choice_selector(choices),
             vol.Required(ATTR_POSITION): selector.SelectSelector(
                 selector.SelectSelectorConfig(
                     options=[
                         {
                             "value": str(position),
-                            "label": f"Position {position}",
+                            "label": str(position),
                         }
                         for position in range(1, len(alarms) + 1)
                     ],
@@ -392,18 +609,35 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
             STEP_REORDER_ALARM, reorder, schema)
 
     def _alarms(self) -> list[Cgs2Alarm]:
-        coordinator = get_coordinator(self.hass, self._config_entry.entry_id)
-        return parse_cgs2_alarms(
-            coordinator.data.get(CGS2_PROP_ALARMS, ""))
+        coordinator = self._coordinator()
+        try:
+            return parse_cgs2_alarms(
+                coordinator.data.get(CGS2_PROP_ALARMS, ""), strict=True
+            )
+        except ValueError as err:
+            _LOGGER.error("Invalid alarm list cannot be managed: %s", err)
+            raise AbortFlow(reason="invalid_alarm_data") from err
 
     def _alarm_choices(
         self, alarms: list[Cgs2Alarm] | None = None
     ) -> dict[str, str]:
         alarms = self._alarms() if alarms is None else alarms
         return {
-            alarm.alarm_id: f"{position}. {alarm.time} · {alarm.weekdays}"
+            alarm.alarm_id: (
+                f"{position}. {alarm.time} · #{alarm.alarm_id}"
+                f" · {'●' if alarm.enabled else '○'}"
+            )
             for position, alarm in enumerate(alarms, start=1)
         }
+
+    def _coordinator(self):
+        """Return the loaded entry coordinator or end the alarm flow cleanly."""
+        try:
+            return get_coordinator(
+                self.hass, self._config_entry.entry_id
+            )
+        except (KeyError, TypeError) as err:
+            raise AbortFlow(reason="entry_not_loaded") from err
 
     async def _async_update_alarm_list(
         self,
@@ -411,19 +645,18 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
         update: Callable[[list[Cgs2Alarm]], list[Cgs2Alarm] | None],
         schema: vol.Schema,
     ):
-        coordinator = get_coordinator(
-            self.hass, self._config_entry.entry_id)
+        coordinator = self._coordinator()
         try:
             await coordinator.async_update_alarms(update)
         except Exception:  # pylint: disable=broad-exception-caught
+            _LOGGER.exception("Alarm %s operation failed", step_id)
             return self.async_show_form(
                 step_id=step_id,
                 data_schema=schema,
                 errors={"base": "alarm_operation_failed"},
                 last_step=True,
             )
-        return self.async_create_entry(
-            title="", data=dict(self._config_entry.options))
+        return self.async_abort(reason="alarm_operation_successful")
 
     async def _async_call_alarm_service(
         self,
@@ -434,20 +667,17 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
     ):
         service_data = {
             **data,
-            ATTR_HOST: (
-                self._config_entry.options.get(CONF_HOST)
-                or self._config_entry.data[CONF_HOST]
-            ),
+            ATTR_HOST: self._coordinator().client.host,
         }
         try:
             await self.hass.services.async_call(
                 DOMAIN, service, service_data, blocking=True)
         except Exception:  # pylint: disable=broad-exception-caught
+            _LOGGER.exception("Alarm service %s failed", service)
             return self.async_show_form(
                 step_id=step_id or service,
                 data_schema=schema,
                 errors={"base": "alarm_operation_failed"},
                 last_step=True,
             )
-        return self.async_create_entry(
-            title="", data=dict(self._config_entry.options))
+        return self.async_abort(reason="alarm_operation_successful")
