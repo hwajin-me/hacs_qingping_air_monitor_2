@@ -23,6 +23,7 @@ from .cgs2 import (
     CGS2_TONE_NAMES,
     CGS2_WEEKDAYS,
     Cgs2Alarm,
+    cgs2_alarm_choice_label,
     parse_cgs2_alarms,
     remove_cgs2_alarm,
     reorder_cgs2_alarm,
@@ -47,6 +48,7 @@ from .const import (
     STEP_DELETE_ALARM,
     STEP_REORDER_ALARM,
 )
+from .coordinator import normalize_mac
 from .local_client import (
     QingpingDeviceInfo,
     QingpingLocalClient,
@@ -197,13 +199,39 @@ def _connection_errors(data: dict[str, Any]) -> dict[str, str]:
     return errors
 
 
-def _is_mac_unique_id(value: str | None) -> bool:
-    """Return whether a config-entry unique ID is a normalized MAC."""
-    return bool(
-        value
-        and len(value) == 12
-        and all(character in "0123456789abcdefABCDEF" for character in value)
+def _updated_connection_identity(
+    entry: ConfigEntry,
+    info: QingpingDeviceInfo,
+    host: str,
+) -> tuple[str, str, bool]:
+    """Return stable unique ID, stored MAC, and wrong-device status."""
+    configured_mac = (
+        normalize_mac(entry.unique_id)
+        or normalize_mac(entry.data.get("mac_address"))
     )
+    live_mac = normalize_mac(info.mac_address)
+    wrong_device = bool(
+        configured_mac and live_mac and configured_mac != live_mac
+    )
+    unique_id = live_mac or entry.unique_id or host
+    stored_mac = (
+        info.mac_address
+        if live_mac
+        else str(entry.data.get("mac_address", ""))
+    )
+    return unique_id, stored_mac, wrong_device
+
+
+def _entry_at_host(
+    hass: HomeAssistant, host: str
+) -> ConfigEntry | None:
+    """Return the one existing entry configured for this exact host."""
+    matches = [
+        entry
+        for entry in hass.config_entries.async_entries(DOMAIN)
+        if {**entry.data, **entry.options}.get(CONF_HOST) == host
+    ]
+    return matches[0] if len(matches) == 1 else None
 
 
 async def _async_validate_connection(
@@ -242,33 +270,49 @@ class QingpingAirMonitor2ConfigFlow(
                 except DeviceException:
                     errors["base"] = "cannot_connect"
             if not errors:
-                unique_id = info.mac_address.replace(":", "")
+                unique_id = normalize_mac(info.mac_address)
                 if not unique_id:
                     unique_id = user_input[CONF_HOST]
                 existing_entry = await self.async_set_unique_id(unique_id)
+                if existing_entry is None:
+                    existing_entry = _entry_at_host(
+                        self.hass, user_input[CONF_HOST]
+                    )
                 if existing_entry is not None:
-                    was_retrying = (
-                        existing_entry.state is ConfigEntryState.SETUP_RETRY
+                    (
+                        unique_id,
+                        stored_mac,
+                        wrong_device,
+                    ) = _updated_connection_identity(
+                        existing_entry, info, user_input[CONF_HOST]
                     )
-                    self.hass.config_entries.async_update_entry(
-                        existing_entry,
-                        title=user_input[CONF_NAME],
-                        data={
-                            CONF_HOST: user_input[CONF_HOST],
-                            CONF_TOKEN: user_input[CONF_TOKEN],
-                            CONF_PULL_INTERVAL: int(
-                                user_input[CONF_PULL_INTERVAL]
-                            ),
-                            "model": MODEL,
-                            "mac_address": info.mac_address,
-                        },
-                        options={},
-                    )
-                    if was_retrying:
-                        self.hass.config_entries.async_schedule_reload(
-                            existing_entry.entry_id
+                    if wrong_device:
+                        errors["base"] = "wrong_device"
+                    else:
+                        was_loaded = (
+                            existing_entry.state is ConfigEntryState.LOADED
                         )
-                    return self.async_abort(reason="already_configured")
+                        self.hass.config_entries.async_update_entry(
+                            existing_entry,
+                            unique_id=unique_id,
+                            title=user_input[CONF_NAME],
+                            data={
+                                CONF_HOST: user_input[CONF_HOST],
+                                CONF_TOKEN: user_input[CONF_TOKEN],
+                                CONF_PULL_INTERVAL: int(
+                                    user_input[CONF_PULL_INTERVAL]
+                                ),
+                                "model": MODEL,
+                                "mac_address": stored_mac,
+                            },
+                            options={},
+                        )
+                        if not was_loaded:
+                            self.hass.config_entries.async_schedule_reload(
+                                existing_entry.entry_id
+                            )
+                        return self.async_abort(reason="already_configured")
+            if user_input is not None and not errors:
                 return self.async_create_entry(
                     title=user_input[CONF_NAME],
                     data={
@@ -321,14 +365,12 @@ class QingpingAirMonitor2ConfigFlow(
                 except DeviceException:
                     errors["base"] = "cannot_connect"
             if not errors:
-                unique_id = (
-                    info.mac_address.replace(":", "")
-                    or user_input[CONF_HOST]
+                unique_id, stored_mac, wrong_device = (
+                    _updated_connection_identity(
+                        entry, info, user_input[CONF_HOST]
+                    )
                 )
-                if (
-                    _is_mac_unique_id(entry.unique_id)
-                    and unique_id.lower() != entry.unique_id.lower()
-                ):
+                if wrong_device:
                     errors["base"] = "wrong_device"
                 else:
                     was_loaded = entry.state is ConfigEntryState.LOADED
@@ -343,7 +385,7 @@ class QingpingAirMonitor2ConfigFlow(
                                 user_input[CONF_PULL_INTERVAL]
                             ),
                             "model": MODEL,
-                            "mac_address": info.mac_address,
+                            "mac_address": stored_mac,
                         },
                         options={},
                     )
@@ -405,15 +447,12 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                 except DeviceException:
                     errors["base"] = "cannot_connect"
             if not errors:
-                unique_id = (
-                    info.mac_address.replace(":", "")
-                    or user_input[CONF_HOST]
+                unique_id, stored_mac, wrong_device = (
+                    _updated_connection_identity(
+                        self._config_entry, info, user_input[CONF_HOST]
+                    )
                 )
-                if (
-                    _is_mac_unique_id(self._config_entry.unique_id)
-                    and unique_id.lower()
-                    != self._config_entry.unique_id.lower()
-                ):
+                if wrong_device:
                     errors["base"] = "wrong_device"
                 else:
                     was_loaded = (
@@ -429,7 +468,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                             CONF_PULL_INTERVAL:
                                 int(user_input[CONF_PULL_INTERVAL]),
                             "model": MODEL,
-                            "mac_address": info.mac_address,
+                            "mac_address": stored_mac,
                         },
                         options={},
                     )
@@ -623,9 +662,10 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
     ) -> dict[str, str]:
         alarms = self._alarms() if alarms is None else alarms
         return {
-            alarm.alarm_id: (
-                f"{position}. {alarm.time} · #{alarm.alarm_id}"
-                f" · {'●' if alarm.enabled else '○'}"
+            alarm.alarm_id: cgs2_alarm_choice_label(
+                alarm,
+                position,
+                self.hass.config.language,
             )
             for position, alarm in enumerate(alarms, start=1)
         }

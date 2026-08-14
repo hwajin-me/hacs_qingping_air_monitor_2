@@ -31,6 +31,16 @@ _PROPERTY_MISS_TOLERANCE = 2
 _UNSET = object()
 
 
+def normalize_mac(value: Any) -> str:
+    """Return a normalized MAC only when the value is exactly one MAC."""
+    normalized = str(value or "").replace(":", "").replace("-", "").lower()
+    if len(normalized) == 12 and all(
+        character in "0123456789abcdef" for character in normalized
+    ):
+        return normalized
+    return ""
+
+
 class QingpingCoordinator(DataUpdateCoordinator[dict[tuple[int, int], Any]]):
     """Poll one monitor over local UDP."""
 
@@ -45,6 +55,7 @@ class QingpingCoordinator(DataUpdateCoordinator[dict[tuple[int, int], Any]]):
         super().__init__(
             hass,
             logger=_LOGGER,
+            config_entry=entry,
             name=f"{DOMAIN}_{entry.entry_id}",
             update_interval=timedelta(
                 seconds=config.get(CONF_PULL_INTERVAL, DEFAULT_PULL_INTERVAL)
@@ -57,8 +68,18 @@ class QingpingCoordinator(DataUpdateCoordinator[dict[tuple[int, int], Any]]):
         # empty MAC used to give every such device the same entity/device
         # identifiers (for example ``_temperature``).  entry_id is immutable
         # for the lifetime of a config entry, so it is the safe fallback.
+        stored_mac = normalize_mac(entry.data.get("mac_address"))
+        entry_mac = normalize_mac(entry.unique_id)
+        live_mac = normalize_mac(device_info.mac_address)
+        # Entity identity must not depend on whether this particular info call
+        # happened to include a MAC. Prefer a stored MAC when available. If an
+        # entry was created without any stable MAC, keep its immutable entry_id
+        # even if a later firmware response starts reporting one.
         self.device_unique_id = (
-            device_info.mac_address.replace(":", "") or entry.entry_id
+            entry_mac
+            or stored_mac
+            or (entry.entry_id if entry.unique_id else live_mac)
+            or entry.entry_id
         )
         self._alarm_update_lock = asyncio.Lock()
         self._property_misses: dict[tuple[int, int], int] = {}
@@ -73,13 +94,52 @@ class QingpingCoordinator(DataUpdateCoordinator[dict[tuple[int, int], Any]]):
             raise UpdateFailed(
                 f"Local polling failed for {self.client.host}: {err}"
             ) from err
+        return self._merge_polled_values(values)
+
+    def _merge_polled_values(
+        self,
+        values: dict[tuple[int, int], Any],
+        *,
+        record_misses: bool = True,
+    ) -> dict[tuple[int, int], Any]:
+        """Merge a possibly partial response with the last complete state."""
+        if CGS2_PROP_ALARMS in values:
+            try:
+                parse_cgs2_alarms(values[CGS2_PROP_ALARMS], strict=True)
+            except ValueError as err:
+                # A malformed list is not an authoritative empty list. Once
+                # any alarm snapshot exists, retain it instead of replacing
+                # it with a transient bad firmware response. On the very first
+                # poll, keep the raw value so any parseable entries can still
+                # be exposed read-only; strict mutation remains blocked.
+                if self.data and CGS2_PROP_ALARMS in self.data:
+                    values.pop(CGS2_PROP_ALARMS)
+                _LOGGER.warning(
+                    "Ignoring malformed alarm-list response from %s: %s",
+                    self.client.host,
+                    err,
+                )
+        self._apply_write_refresh_guards(values)
+        if record_misses:
+            self._record_property_results(values)
+        if self.data:
+            return {**self.data, **values}
+        return values
+
+    def _apply_write_refresh_guards(
+        self, values: dict[tuple[int, int], Any]
+    ) -> None:
+        """Suppress one exact pre-write value after a confirmed write."""
         for property_key, (previous, written) in list(
             self._write_refresh_guards.items()
         ):
+            if property_key not in values:
+                # A partial response cannot consume the guard. Keep it until
+                # the property itself is observed again.
+                continue
             self._write_refresh_guards.pop(property_key, None)
             if (
-                property_key in values
-                and previous != written
+                previous != written
                 and values[property_key] == previous
             ):
                 # Some devices acknowledge a write and then return their
@@ -92,10 +152,6 @@ class QingpingCoordinator(DataUpdateCoordinator[dict[tuple[int, int], Any]]):
                     property_key[1],
                 )
                 values[property_key] = written
-        self._record_property_results(values)
-        if self.data:
-            return {**self.data, **values}
-        return values
 
     def _record_property_results(
         self, values: dict[tuple[int, int], Any]
@@ -111,6 +167,11 @@ class QingpingCoordinator(DataUpdateCoordinator[dict[tuple[int, int], Any]]):
 
     def is_property_available(self, property_key: tuple[int, int]) -> bool:
         """Return whether a property is present and not repeatedly stale."""
+        if property_key == CGS2_PROP_ALARMS:
+            # Several firmware versions return the alarm list only
+            # intermittently. An omission is not an empty list: retain the
+            # last known alarms until the device explicitly returns "".
+            return self.data is not None and property_key in self.data
         return (
             self.data is not None
             and property_key in self.data
@@ -145,10 +206,24 @@ class QingpingCoordinator(DataUpdateCoordinator[dict[tuple[int, int], Any]]):
         })
         self._property_misses[property_key] = 0
         self._write_refresh_guards[property_key] = (previous, value)
+        # Verify the write without running DataUpdateCoordinator.async_refresh.
+        # A monitor can be busy immediately after accepting a write; marking
+        # that verification failure as a coordinator failure would turn every
+        # alarm entity unavailable even though the write succeeded.
         try:
-            await self.async_refresh()
-        finally:
-            self._write_refresh_guards.pop(property_key, None)
+            values = await self.client.async_get_properties()
+        except DeviceException as err:
+            _LOGGER.warning(
+                "Write to siid=%s piid=%s succeeded but verification failed: %s; "
+                "keeping the confirmed optimistic state",
+                siid,
+                piid,
+                err,
+            )
+            return
+        self.async_set_updated_data(
+            self._merge_polled_values(values, record_misses=False)
+        )
 
     async def async_update_alarms(
         self,
@@ -162,6 +237,7 @@ class QingpingCoordinator(DataUpdateCoordinator[dict[tuple[int, int], Any]]):
                 raise UpdateFailed(
                     f"Unable to read current alarms from {self.client.host}: {err}"
                 ) from err
+            self._apply_write_refresh_guards(values)
             if CGS2_PROP_ALARMS not in values:
                 raise UpdateFailed(
                     "Current alarm list was omitted from the device response"

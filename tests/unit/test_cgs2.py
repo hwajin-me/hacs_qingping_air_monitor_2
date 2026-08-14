@@ -59,6 +59,32 @@ def test_parse_alarm_list_exposes_all_fields():
     assert alarms[2].snooze is True
 
 
+def test_alarm_display_name_uses_current_position_instead_of_firmware_id():
+    cgs2 = _load_cgs2()
+    raw = (
+        "7,73000,1,31,fdc366a5,;"
+        "3,81000,1,31,6e70b659,;"
+    )
+
+    assert cgs2.cgs2_alarm_display_name(
+        raw, "7", "enabled"
+    ) == "Alarm 1 (07:30) Enabled"
+    assert cgs2.cgs2_alarm_display_name(
+        raw, "3", "tone"
+    ) == "Alarm 2 (08:10) Tone"
+    assert cgs2.cgs2_alarm_display_name(
+        raw, "3", "tone", "ko-KR"
+    ) == "알람 2 (08:10) 알람음"
+    assert cgs2.cgs2_alarm_display_name(
+        raw, "missing", "time"
+    ) is None
+
+    alarm = cgs2.parse_cgs2_alarms(raw)[0]
+    assert cgs2.cgs2_alarm_choice_label(
+        alarm, 1, "ko"
+    ) == "알람 1 · 07:30 · 월요일,화요일,수요일,목요일,금요일 · 켜짐"
+
+
 def test_alarm_round_trip_preserves_wire_format():
     cgs2 = _load_cgs2()
     raw = (
@@ -128,6 +154,43 @@ def test_strict_alarm_parsing_refuses_data_loss():
             "1,70000,1,31,fdc366a5,;1,80000,1,31,fdc366a5,;",
             strict=True,
         )
+
+
+@pytest.mark.parametrize("local_id", [None, True, -1, "not-an-id"])
+def test_json_alarm_requires_a_valid_local_id(local_id):
+    """A malformed identity must never be rewritten as alarm zero."""
+    cgs2 = _load_cgs2()
+    alarm = {
+        "hhmmss": 73000,
+        "enabled": 1,
+        "repeat": "1,2,3,4,5",
+        "ringtone": "fdc366a5",
+        "delayable": 0,
+    }
+    if local_id is not None:
+        alarm["local_id"] = local_id
+    raw = json.dumps({"alarms": [alarm]})
+
+    assert cgs2.parse_cgs2_alarms(raw) == []
+    with pytest.raises(ValueError, match="invalid JSON alarm entry"):
+        cgs2.parse_cgs2_alarms(raw, strict=True)
+
+
+def test_strict_json_alarm_rejects_non_roundtrippable_repeat_boolean():
+    """Python bool is an int subclass but is not a valid weekday mask."""
+    cgs2 = _load_cgs2()
+    raw = json.dumps({"alarms": [{
+        "local_id": 1,
+        "hhmmss": 73000,
+        "enabled": 1,
+        "repeat": True,
+        "ringtone": "fdc366a5",
+        "delayable": 0,
+    }]})
+
+    assert cgs2.parse_cgs2_alarms(raw) == []
+    with pytest.raises(ValueError, match="invalid JSON alarm entry"):
+        cgs2.parse_cgs2_alarms(raw, strict=True)
 
 
 def test_official_ringtone_names_map_to_wire_hashes():

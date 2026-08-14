@@ -16,15 +16,18 @@ from homeassistant.exceptions import (
     HomeAssistantError,
 )
 import homeassistant.helpers.config_validation as cv
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from miio.exceptions import DeviceException
 
 from .cgs2 import (
+    CGS2_PROP_ALARMS,
     CGS2_TONE_VALUES,
     Cgs2Alarm,
     build_cgs2_alarm,
     cgs2_time_to_raw,
     cgs2_weekdays_to_raw,
+    parse_cgs2_alarms,
 )
 from .const import (
     ATTR_ALARM_ID,
@@ -40,7 +43,7 @@ from .const import (
     SERVICE_ADD_ALARM,
     SERVICE_UPDATE_ALARM,
 )
-from .coordinator import QingpingCoordinator
+from .coordinator import QingpingCoordinator, normalize_mac
 from .local_client import QingpingLocalClient
 
 _LOGGER = logging.getLogger(__name__)
@@ -109,6 +112,16 @@ async def async_setup_entry(
         raise ConfigEntryNotReady(
             f"Unable to connect locally to {config[CONF_HOST]}: {err}"
         ) from err
+    configured_mac = (
+        normalize_mac(entry.unique_id)
+        or normalize_mac(entry.data.get("mac_address"))
+    )
+    live_mac = normalize_mac(device_info.mac_address)
+    if configured_mac and live_mac and configured_mac != live_mac:
+        raise ConfigEntryNotReady(
+            f"Configured device {configured_mac} does not match "
+            f"{live_mac} at {config[CONF_HOST]}"
+        )
 
     coordinator = QingpingCoordinator(
         hass=hass,
@@ -117,36 +130,127 @@ async def async_setup_entry(
         device_info=device_info,
     )
     await coordinator.async_config_entry_first_refresh()
-    hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
 
     entity_registry = er.async_get(hass)
-    if not device_info.mac_address:
-        # Before the entry-id fallback was introduced, MAC-less devices used
-        # unique IDs beginning with an underscore. Migrate them in place so
-        # existing entity IDs and recorder history are retained.
+    device_registry = dr.async_get(hass)
+    stable_device_identifier = (DOMAIN, coordinator.device_unique_id)
+    target_device = device_registry.async_get_device(
+        identifiers={stable_device_identifier}
+    )
+    unstable_device_identifiers = {
+        (DOMAIN, ""),
+        (DOMAIN, entry.entry_id),
+    }
+    for device in dr.async_entries_for_config_entry(
+        device_registry, entry.entry_id
+    ):
+        if (
+            device.id == getattr(target_device, "id", None)
+            or not device.identifiers.intersection(
+                unstable_device_identifiers
+            )
+        ):
+            continue
+        if target_device is None:
+            target_device = device_registry.async_update_device(
+                device.id,
+                new_identifiers=(
+                    device.identifiers - unstable_device_identifiers
+                ) | {stable_device_identifier},
+            )
+            continue
+        # A prior partial setup may already have created the stable device.
+        # Keep the older device (and its user customizations), attach any
+        # stable-device entities to it, then replace its identifier in place.
         for registry_entry in er.async_entries_for_config_entry(
             entity_registry, entry.entry_id
         ):
-            if not registry_entry.unique_id.startswith("_"):
-                continue
-            new_unique_id = f"{coordinator.device_unique_id}{registry_entry.unique_id}"
-            if entity_registry.async_get_entity_id(
-                registry_entry.domain, DOMAIN, new_unique_id
-            ) is None:
+            if registry_entry.device_id == target_device.id:
                 entity_registry.async_update_entity(
-                    registry_entry.entity_id, new_unique_id=new_unique_id
+                    registry_entry.entity_id,
+                    device_id=device.id,
                 )
+        device_registry.async_remove_device(target_device.id)
+        target_device = device_registry.async_update_device(
+            device.id,
+            new_identifiers=(
+                device.identifiers - unstable_device_identifiers
+            ) | {stable_device_identifier},
+        )
+
+    # Older releases could derive entity IDs from an empty live MAC or from
+    # entry_id when a normally MAC-backed entry received one MAC-less info
+    # response. Migrate both unstable prefixes to the stable entry identity.
     for registry_entry in er.async_entries_for_config_entry(
         entity_registry, entry.entry_id
     ):
+        unique_id = registry_entry.unique_id
+        if unique_id.startswith("_"):
+            suffix = unique_id
+        elif (
+            coordinator.device_unique_id != entry.entry_id
+            and unique_id.startswith(f"{entry.entry_id}_")
+        ):
+            suffix = unique_id[len(entry.entry_id):]
+        else:
+            continue
+        new_unique_id = f"{coordinator.device_unique_id}{suffix}"
+        existing_entity_id = entity_registry.async_get_entity_id(
+            registry_entry.domain, DOMAIN, new_unique_id
+        )
+        if existing_entity_id is None:
+            entity_registry.async_update_entity(
+                registry_entry.entity_id, new_unique_id=new_unique_id
+            )
+        elif existing_entity_id != registry_entry.entity_id:
+            entity_registry.async_remove(registry_entry.entity_id)
+    alarm_list_is_authoritative = False
+    active_alarm_ids: set[str] = set()
+    if CGS2_PROP_ALARMS in coordinator.data:
+        try:
+            active_alarm_ids = {
+                alarm.alarm_id
+                for alarm in parse_cgs2_alarms(
+                    coordinator.data[CGS2_PROP_ALARMS], strict=True
+                )
+            }
+            alarm_list_is_authoritative = True
+        except ValueError as err:
+            _LOGGER.warning(
+                "Keeping alarm entity registry because the initial alarm "
+                "list is malformed: %s",
+                err,
+            )
+    for registry_entry in er.async_entries_for_config_entry(
+        entity_registry, entry.entry_id
+    ):
+        alarm_id = _alarm_id_from_unique_id(registry_entry.unique_id)
+        alarm_field = _alarm_field_from_unique_id(registry_entry.unique_id)
         if (
-            registry_entry.domain in {"button", "sensor"}
-            and registry_entry.unique_id.endswith("_delete")
+            (
+                registry_entry.domain in {"button", "sensor"}
+                and registry_entry.unique_id.endswith("_delete")
+            )
+            or (
+                registry_entry.domain == "sensor"
+                and alarm_field in {"enabled", "snooze", "time", "tone"}
+            )
+            or (
+                alarm_list_is_authoritative
+                and alarm_id is not None
+                and alarm_id not in active_alarm_ids
+            )
         ):
             entity_registry.async_remove(registry_entry.entity_id)
 
+    hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
+    try:
+        await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    except Exception:
+        hass.data[DOMAIN].pop(entry.entry_id, None)
+        await coordinator.async_shutdown()
+        raise
     entry.async_on_unload(entry.add_update_listener(_async_reload_entry))
-    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
 
 
@@ -217,6 +321,34 @@ def get_coordinator(
 ) -> QingpingCoordinator:
     """Return a coordinator for platform setup."""
     return hass.data[DOMAIN][entry_id]
+
+
+def _alarm_id_from_unique_id(unique_id: str) -> str | None:
+    """Extract a firmware alarm ID from a current alarm entity unique ID."""
+    _, marker, alarm_field = unique_id.rpartition("_alarm_")
+    if not marker:
+        return None
+    alarm_id, separator, field = alarm_field.rpartition("_")
+    if (
+        not separator
+        or not alarm_id.isdigit()
+        or field not in {"weekdays", "enabled", "snooze", "time", "tone"}
+    ):
+        return None
+    return alarm_id
+
+
+def _alarm_field_from_unique_id(unique_id: str) -> str | None:
+    """Extract a recognized alarm field from an entity unique ID."""
+    _, marker, alarm_field = unique_id.rpartition("_alarm_")
+    if not marker:
+        return None
+    _, separator, field = alarm_field.rpartition("_")
+    if not separator or field not in {
+        "weekdays", "enabled", "snooze", "time", "tone"
+    }:
+        return None
+    return field
 
 
 def _find_coordinator(

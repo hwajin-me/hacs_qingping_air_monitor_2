@@ -39,6 +39,14 @@ CGS2_ALARM_SWITCH_FIELDS: tuple[str, ...] = (
     'snooze',
 )
 
+CGS2_ALARM_FIELD_NAMES: dict[str, str] = {
+    'weekdays': 'Weekdays',
+    'enabled': 'Enabled',
+    'snooze': 'Snooze',
+    'time': 'Time',
+    'tone': 'Tone',
+}
+
 CGS2_TONE_NAMES: dict[str, str] = {
     '1d019fd6': 'Exotic Guitar',
     '6e70b659': 'Lively Piano',
@@ -83,6 +91,39 @@ CGS2_WEEKDAY_NAMES: dict[str, str] = {
     'fri': 'Friday',
     'sat': 'Saturday',
     'sun': 'Sunday',
+}
+
+CGS2_ALARM_LABELS: dict[str, dict[str, str]] = {
+    'en': {
+        'alarm': 'Alarm',
+        'weekdays': 'Weekdays',
+        'enabled': 'Enabled',
+        'snooze': 'Snooze',
+        'time': 'Time',
+        'tone': 'Tone',
+        'one_time': 'One-time',
+        'on': 'On',
+        'off': 'Off',
+        **CGS2_WEEKDAY_NAMES,
+    },
+    'ko': {
+        'alarm': '알람',
+        'weekdays': '요일',
+        'enabled': '활성화',
+        'snooze': '다시 알림',
+        'time': '시간',
+        'tone': '알람음',
+        'one_time': '일회성',
+        'on': '켜짐',
+        'off': '꺼짐',
+        'mon': '월요일',
+        'tue': '화요일',
+        'wed': '수요일',
+        'thu': '목요일',
+        'fri': '금요일',
+        'sat': '토요일',
+        'sun': '일요일',
+    },
 }
 
 
@@ -165,6 +206,47 @@ class Cgs2Alarm:
         ]
         fields.extend(self.extra_fields)
         return ','.join(fields)
+
+
+def cgs2_alarm_display_name(
+    value: Any,
+    alarm_id: str,
+    field: str,
+    language: str = 'en',
+) -> str | None:
+    """Return a user-facing name based on current order, not firmware ID."""
+    labels = _alarm_labels(language)
+    field_name = labels.get(field) or CGS2_ALARM_FIELD_NAMES.get(
+        field, field.replace('_', ' ').title()
+    )
+    for position, alarm in enumerate(parse_cgs2_alarms(value), start=1):
+        if alarm.alarm_id == alarm_id:
+            return (
+                f"{labels['alarm']} {position} ({alarm.time}) {field_name}"
+            )
+    return None
+
+
+def cgs2_alarm_choice_label(
+    alarm: Cgs2Alarm,
+    position: int,
+    language: str = 'en',
+) -> str:
+    """Return a localized, unambiguous config-flow alarm label."""
+    labels = _alarm_labels(language)
+    weekdays = ','.join(
+        labels[day] for day in alarm.weekday_keys
+    ) or labels['one_time']
+    state = labels['on'] if alarm.enabled else labels['off']
+    return (
+        f"{labels['alarm']} {position} · {alarm.time} · {weekdays} · {state}"
+    )
+
+
+def _alarm_labels(language: str) -> dict[str, str]:
+    """Return supported alarm labels for a Home Assistant language code."""
+    language_code = str(language or 'en').lower().split('-', 1)[0]
+    return CGS2_ALARM_LABELS.get(language_code, CGS2_ALARM_LABELS['en'])
 
 
 def is_cgs2_model(model: Optional[str]) -> bool:
@@ -270,8 +352,15 @@ def _parse_cgs2_json_alarms(
         try:
             if not isinstance(raw_alarm, dict):
                 raise ValueError("alarm is not an object")
-            alarm_id_value = raw_alarm.get("local_id", 0)
-            alarm_id = str(int(alarm_id_value or 0))
+            if "local_id" not in raw_alarm:
+                raise ValueError("alarm local_id is missing")
+            alarm_id_value = raw_alarm["local_id"]
+            if (
+                isinstance(alarm_id_value, bool)
+                or not str(alarm_id_value).isdigit()
+            ):
+                raise ValueError("alarm local_id is invalid")
+            alarm_id = str(int(alarm_id_value))
             time_raw = cgs2_time_to_raw(raw_alarm.get("hhmmss", ""))
             tone = str(raw_alarm.get("ringtone", "")).strip()
             if not tone:
@@ -331,6 +420,8 @@ def _format_cgs2_json_alarms(
 
 def _json_repeat_to_weekday_mask(value: Any) -> str:
     """Convert JSON repeat day numbers (1=Monday) to the bit mask."""
+    if isinstance(value, bool):
+        raise ValueError(f"invalid JSON alarm repeat: {value}")
     if isinstance(value, int):
         return cgs2_weekdays_to_raw(value)
     if isinstance(value, list):

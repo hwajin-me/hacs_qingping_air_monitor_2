@@ -135,7 +135,9 @@ async def test_rediscovery_updates_all_local_credentials(hass):
             mac_address="aa:bb:cc:dd:ee:ff",
             firmware_version="4.5.6",
         ),
-    ):
+    ), patch.object(
+        hass.config_entries, "async_schedule_reload"
+    ) as schedule_reload:
         result = await hass.config_entries.flow.async_init(
             DOMAIN, context={"source": SOURCE_USER}
         )
@@ -155,6 +157,155 @@ async def test_rediscovery_updates_all_local_credentials(hass):
     assert entry.data[CONF_TOKEN] == "2" * 32
     assert entry.data[CONF_PULL_INTERVAL] == 75
     assert entry.options == {}
+    schedule_reload.assert_called_once_with(entry.entry_id)
+
+
+async def test_connection_update_tolerates_a_transient_missing_mac(hass):
+    """A MAC-less info response must not be mistaken for another device."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        version=2,
+        title="Existing monitor",
+        unique_id="aabbccddeeff",
+        data={
+            CONF_HOST: "192.0.2.1",
+            CONF_TOKEN: "1" * 32,
+            CONF_PULL_INTERVAL: 30,
+            "mac_address": "aa:bb:cc:dd:ee:ff",
+        },
+    )
+    entry.add_to_hass(hass)
+    flow = OptionsFlowHandler(entry)
+    flow.hass = hass
+
+    with patch(
+        "custom_components.qingping_air_monitor_2.config_flow."
+        "_async_validate_connection",
+        return_value=QingpingDeviceInfo(
+            model="cgllc.airm.cgs2",
+            mac_address="",
+            firmware_version="4.5.6",
+        ),
+    ), patch.object(
+        hass.config_entries, "async_schedule_reload"
+    ) as schedule_reload:
+        result = await flow.async_step_connection({
+            CONF_NAME: "Existing monitor",
+            CONF_HOST: "192.0.2.50",
+            CONF_TOKEN: "2" * 32,
+            CONF_PULL_INTERVAL: 60,
+        })
+
+    assert result["type"] == FlowResultType.ABORT
+    assert result["reason"] == "connection_updated"
+    assert entry.unique_id == "aabbccddeeff"
+    assert entry.data["mac_address"] == "aa:bb:cc:dd:ee:ff"
+    assert entry.data[CONF_HOST] == "192.0.2.50"
+    schedule_reload.assert_called_once_with(entry.entry_id)
+
+
+@pytest.mark.parametrize(
+    ("entry_unique_id", "stored_mac", "live_mac", "expected_unique_id"),
+    [
+        (
+            "aabbccddeeff",
+            "aa:bb:cc:dd:ee:ff",
+            "",
+            "aabbccddeeff",
+        ),
+        (
+            "192.0.2.10",
+            "",
+            "aa:bb:cc:dd:ee:ff",
+            "aabbccddeeff",
+        ),
+    ],
+)
+async def test_user_reconfiguration_does_not_duplicate_same_host_entry(
+    hass,
+    entry_unique_id,
+    stored_mac,
+    live_mac,
+    expected_unique_id,
+):
+    """Intermittent MAC discovery must update, not duplicate, one device."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        version=2,
+        title="Existing monitor",
+        unique_id=entry_unique_id,
+        data={
+            CONF_HOST: "192.0.2.10",
+            CONF_TOKEN: "1" * 32,
+            CONF_PULL_INTERVAL: 30,
+            "mac_address": stored_mac,
+        },
+    )
+    entry.add_to_hass(hass)
+    flow = QingpingAirMonitor2ConfigFlow()
+    flow.hass = hass
+    flow.context = {}
+
+    with patch(
+        "custom_components.qingping_air_monitor_2.config_flow."
+        "_async_validate_connection",
+        return_value=QingpingDeviceInfo(
+            model="cgllc.airm.cgs2",
+            mac_address=live_mac,
+            firmware_version="4.5.6",
+        ),
+    ), patch.object(hass.config_entries, "async_schedule_reload"):
+        result = await flow.async_step_user({
+            CONF_NAME: "Existing monitor",
+            CONF_HOST: "192.0.2.10",
+            CONF_TOKEN: "2" * 32,
+            CONF_PULL_INTERVAL: 60,
+        })
+
+    assert result["type"] == FlowResultType.ABORT
+    assert result["reason"] == "already_configured"
+    assert hass.config_entries.async_entries(DOMAIN) == [entry]
+    assert entry.unique_id == expected_unique_id
+    assert entry.data[CONF_TOKEN] == "2" * 32
+
+
+async def test_user_reconfiguration_refuses_different_mac_at_same_host(hass):
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        version=2,
+        title="Existing monitor",
+        unique_id="aabbccddeeff",
+        data={
+            CONF_HOST: "192.0.2.10",
+            CONF_TOKEN: "1" * 32,
+            CONF_PULL_INTERVAL: 30,
+            "mac_address": "aa:bb:cc:dd:ee:ff",
+        },
+    )
+    entry.add_to_hass(hass)
+    flow = QingpingAirMonitor2ConfigFlow()
+    flow.hass = hass
+    flow.context = {}
+
+    with patch(
+        "custom_components.qingping_air_monitor_2.config_flow."
+        "_async_validate_connection",
+        return_value=QingpingDeviceInfo(
+            model="cgllc.airm.cgs2",
+            mac_address="aa:bb:cc:dd:ee:99",
+            firmware_version="4.5.6",
+        ),
+    ):
+        result = await flow.async_step_user({
+            CONF_NAME: "Existing monitor",
+            CONF_HOST: "192.0.2.10",
+            CONF_TOKEN: "2" * 32,
+            CONF_PULL_INTERVAL: 60,
+        })
+
+    assert result["type"] == FlowResultType.FORM
+    assert result["errors"] == {"base": "wrong_device"}
+    assert entry.data[CONF_TOKEN] == "1" * 32
 
 
 async def test_legacy_entry_migrates_to_local_reauth(hass):
@@ -273,7 +424,7 @@ async def test_connection_options_replace_data_atomically(hass):
     assert result["type"] == FlowResultType.ABORT
     assert result["reason"] == "connection_updated"
     assert entry.title == "New name"
-    assert entry.unique_id == "192.0.2.50"
+    assert entry.unique_id == "192.0.2.1"
     assert entry.data[CONF_HOST] == "192.0.2.50"
     assert entry.data[CONF_TOKEN] == "3" * 32
     assert entry.data[CONF_PULL_INTERVAL] == 60
@@ -485,6 +636,29 @@ async def test_reorder_and_delete_alarm_are_config_flow_only(hass):
     }
     assert set(update_fields) == {"alarm_id"}
     assert isinstance(update_fields["alarm_id"], selector.SelectSelector)
+    assert update_fields["alarm_id"].config["options"] == [
+        {
+            "value": "1",
+            "label": (
+                "Alarm 1 · 07:00 · "
+                "Monday,Tuesday,Wednesday,Thursday,Friday · On"
+            ),
+        },
+        {
+            "value": "2",
+            "label": (
+                "Alarm 2 · 08:00 · "
+                "Monday,Tuesday,Wednesday,Thursday,Friday · On"
+            ),
+        },
+        {
+            "value": "3",
+            "label": (
+                "Alarm 3 · 09:00 · "
+                "Monday,Tuesday,Wednesday,Thursday,Friday · On"
+            ),
+        },
+    ]
     assert "selector" in _serialized_form_fields(update_form)[
         ATTR_ALARM_ID
     ]

@@ -7,16 +7,17 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.device_registry import DeviceInfo
-from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from . import get_coordinator
+from .alarm_entity_manager import setup_alarm_entity_manager
 from .cgs2 import (
     CGS2_PROP_ALARMS,
     CGS2_TONE_NAMES,
     CGS2_TONE_VALUES,
     Cgs2Alarm,
+    cgs2_alarm_display_name,
     parse_cgs2_alarms,
 )
 from .const import DOMAIN, MANUFACTURER, MODEL
@@ -30,38 +31,13 @@ async def async_setup_entry(
 ) -> None:
     """Set up an editable tone select for every alarm."""
     coordinator = get_coordinator(hass, entry.entry_id)
-    device_unique_id = coordinator.device_unique_id
-    entity_registry = er.async_get(hass)
-    for alarm in parse_cgs2_alarms(
-        coordinator.data.get(CGS2_PROP_ALARMS, "")
-    ):
-        old_entity_id = entity_registry.async_get_entity_id(
-            "sensor",
-            DOMAIN,
-            f"{device_unique_id}_alarm_{alarm.alarm_id}_tone",
-        )
-        if old_entity_id:
-            entity_registry.async_remove(old_entity_id)
-
-    known_alarm_ids: set[str] = set()
-
-    @callback
-    def add_new_alarm_entities() -> None:
-        new_entities: list[SelectEntity] = []
-        for alarm in parse_cgs2_alarms(
-            coordinator.data.get(CGS2_PROP_ALARMS, "")
-        ):
-            if alarm.alarm_id in known_alarm_ids:
-                continue
-            known_alarm_ids.add(alarm.alarm_id)
-            new_entities.append(
-                QingpingAlarmToneSelect(coordinator, alarm.alarm_id))
-        if new_entities:
-            async_add_entities(new_entities)
-
-    add_new_alarm_entities()
-    entry.async_on_unload(
-        coordinator.async_add_listener(add_new_alarm_entities))
+    setup_alarm_entity_manager(
+        hass,
+        entry,
+        coordinator,
+        async_add_entities,
+        lambda alarm_id: [QingpingAlarmToneSelect(coordinator, alarm_id)],
+    )
 
 
 class QingpingAlarmToneSelect(
@@ -82,7 +58,7 @@ class QingpingAlarmToneSelect(
         device_unique_id = coordinator.device_unique_id
         self._attr_unique_id = (
             f"{device_unique_id}_alarm_{alarm_id}_tone")
-        self._attr_name = f"Alarm {alarm_id} Tone"
+        self._attr_name = self._display_name() or f"Alarm {alarm_id} Tone"
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, device_unique_id)},
             manufacturer=MANUFACTURER,
@@ -98,6 +74,22 @@ class QingpingAlarmToneSelect(
             super().available
             and self.coordinator.is_property_available(CGS2_PROP_ALARMS)
             and self._alarm() is not None
+        )
+
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        """Keep the label aligned with current alarm order and time."""
+        if display_name := self._display_name():
+            self._attr_name = display_name
+            self.__dict__.pop("name", None)
+        super()._handle_coordinator_update()
+
+    def _display_name(self) -> str | None:
+        return cgs2_alarm_display_name(
+            self.coordinator.data.get(CGS2_PROP_ALARMS, ""),
+            self._alarm_id,
+            "tone",
+            self.coordinator.hass.config.language,
         )
 
     @property

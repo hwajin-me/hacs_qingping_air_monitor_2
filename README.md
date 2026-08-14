@@ -27,7 +27,7 @@ configuration directory. After a manual update, install the component first:
 ```
 
 Then restart Home Assistant and confirm that the integration page reports
-version `0.1.11` or newer. HACS users should download the updated integration
+version `0.1.12` or newer. HACS users should download the updated integration
 before restarting.
 
 All reads and writes are sent directly to UDP port `54321` on the configured
@@ -53,6 +53,8 @@ Weekdays are displayed as full English names, for example
 `Monday,Tuesday,Wednesday,Thursday,Friday`.
 Alarm switch names include their current time, for example
 `Alarm 1 (08:10) Enabled`.
+The alarm number is the current visible list position, not the firmware's
+internal alarm ID, and labels are updated after a time edit or reorder.
 
 The ringtone selector provides Exotic Guitar, Lively Piano, Story Piano, Beep,
 Cuckoo, Digital Ringtone, Digital Ringtone 2, and Telephone Ringtone. Ringtone

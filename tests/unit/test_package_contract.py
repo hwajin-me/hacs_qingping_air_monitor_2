@@ -29,6 +29,7 @@ def test_only_supported_entity_platforms_are_shipped():
         for path in COMPONENT.glob("*.py")
         if path.stem not in {
             "__init__",
+            "alarm_entity_manager",
             "cgs2",
             "config_flow",
             "const",

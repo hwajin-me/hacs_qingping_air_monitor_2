@@ -25,6 +25,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from . import get_coordinator
+from .alarm_entity_manager import setup_alarm_entity_manager
 from .cgs2 import (
     CGS2_ALARM_SENSOR_FIELDS,
     CGS2_PROP_ALARMS,
@@ -35,6 +36,7 @@ from .cgs2 import (
     CGS2_PROP_PM25,
     CGS2_PROP_RELATIVE_HUMIDITY,
     CGS2_PROP_TEMPERATURE,
+    cgs2_alarm_display_name,
     parse_cgs2_alarms,
 )
 from .const import DOMAIN, MANUFACTURER, MODEL
@@ -120,31 +122,20 @@ async def async_setup_entry(
         for description in SENSORS
     ])
 
-    known_alarm_ids: set[str] = set()
-
-    @callback
-    def add_new_alarm_entities() -> None:
-        alarms = parse_cgs2_alarms(
-            coordinator.data.get(CGS2_PROP_ALARMS, ""))
-        new_entities: list[SensorEntity] = []
-        for alarm in alarms:
-            if alarm.alarm_id in known_alarm_ids:
-                continue
-            known_alarm_ids.add(alarm.alarm_id)
-            new_entities.extend(
-                QingpingAlarmSensor(
-                    coordinator=coordinator,
-                    alarm_id=alarm.alarm_id,
-                    field=field,
-                )
-                for field in CGS2_ALARM_SENSOR_FIELDS
+    setup_alarm_entity_manager(
+        hass,
+        entry,
+        coordinator,
+        async_add_entities,
+        lambda alarm_id: (
+            QingpingAlarmSensor(
+                coordinator=coordinator,
+                alarm_id=alarm_id,
+                field=field,
             )
-        if new_entities:
-            async_add_entities(new_entities)
-
-    add_new_alarm_entities()
-    entry.async_on_unload(
-        coordinator.async_add_listener(add_new_alarm_entities))
+            for field in CGS2_ALARM_SENSOR_FIELDS
+        ),
+    )
 
 
 class QingpingEntity(CoordinatorEntity[QingpingCoordinator]):
@@ -210,8 +201,26 @@ class QingpingAlarmSensor(QingpingEntity, SensorEntity):
         self._field = field
         self._attr_unique_id = (
             f"{self._device_unique_id}_alarm_{alarm_id}_{field}")
-        self._attr_name = (
-            f"Alarm {alarm_id} {field.replace('_', ' ').title()}")
+        self._attr_name = self._display_name() or (
+            f"Alarm {alarm_id} {field.replace('_', ' ').title()}"
+        )
+
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        """Keep the label aligned with current alarm order and time."""
+        if display_name := self._display_name():
+            self._attr_name = display_name
+            self.__dict__.pop("name", None)
+        super()._handle_coordinator_update()
+
+    def _display_name(self) -> str | None:
+        return cgs2_alarm_display_name(
+            self.coordinator.data.get(CGS2_PROP_ALARMS, ""),
+            self._alarm_id,
+            self._field,
+            self.coordinator.hass.config.language,
+        )
+
     @property
     def available(self) -> bool:
         """Return unavailable after this alarm is deleted."""
