@@ -27,7 +27,7 @@ configuration directory. After a manual update, install the component first:
 ```
 
 Then restart Home Assistant and confirm that the integration page reports
-version `0.1.12` or newer. HACS users should download the updated integration
+version `0.1.13` or newer. HACS users should download the updated integration
 before restarting.
 
 All reads and writes are sent directly to UDP port `54321` on the configured

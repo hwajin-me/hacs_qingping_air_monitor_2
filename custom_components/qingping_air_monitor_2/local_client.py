@@ -67,15 +67,42 @@ class QingpingLocalClient:
 
     async def async_get_properties(self) -> dict[tuple[int, int], Any]:
         """Read every supported property in one local MIoT request."""
+        return await self._async_get_properties(CGS2_SENSOR_PROPS)
+
+    async def async_get_property(self, siid: int, piid: int) -> Any:
+        """Read one property without creating a full UDP response."""
+        property_key = (siid, piid)
+        values = await self._async_get_properties({property_key})
+        if property_key not in values:
+            raise DeviceException(
+                f"Property siid={siid} piid={piid} was omitted from the response"
+            )
+        return values[property_key]
+
+    async def _async_get_properties(
+        self,
+        property_keys: set[tuple[int, int]],
+    ) -> dict[tuple[int, int], Any]:
+        """Read selected supported properties in one local MIoT request."""
         params = [
             {"did": "miot", "siid": siid, "piid": piid}
-            for siid, piid in sorted(CGS2_SENSOR_PROPS)
+            for siid, piid in sorted(property_keys)
         ]
         try:
             async with self._request_lock:
-                result = await self._hass.async_add_executor_job(
-                    self._device.send, "get_properties", params
-                )
+                for attempt in range(2):
+                    try:
+                        result = await self._hass.async_add_executor_job(
+                            self._device.send, "get_properties", params
+                        )
+                        break
+                    except TypeError:
+                        if attempt:
+                            raise
+                        _LOGGER.warning(
+                            "Retrying one undecodable property response from %s",
+                            self.host,
+                        )
         except DeviceException:
             raise
         except (OSError, TypeError, ValueError) as err:
@@ -89,7 +116,7 @@ class QingpingLocalClient:
             if not isinstance(item, dict):
                 continue
             key = (item.get("siid"), item.get("piid"))
-            if key not in CGS2_SENSOR_PROPS:
+            if key not in property_keys:
                 continue
             if item.get("code") != 0:
                 _LOGGER.warning(

@@ -578,6 +578,8 @@ async def test_config_entry_creates_local_coordinator_and_sensors(hass):
                 (11, 1): "1,81000,1,31,6e70b659,;",
             }
             self.writes = []
+            self.property_reads = []
+            self.fail_property_read_once = False
             clients.append(self)
 
         async def async_info(self):
@@ -589,6 +591,15 @@ async def test_config_entry_creates_local_coordinator_and_sensors(hass):
 
         async def async_get_properties(self):
             return dict(self.properties)
+
+        async def async_get_property(self, siid, piid):
+            self.property_reads.append((siid, piid))
+            if self.fail_property_read_once:
+                self.fail_property_read_once = False
+                raise DeviceException(
+                    "byte indices must be integers or slices, not str"
+                )
+            return self.properties[(siid, piid)]
 
         async def async_set_property(self, siid, piid, value):
             self.writes.append((siid, piid, value))
@@ -670,10 +681,12 @@ async def test_config_entry_creates_local_coordinator_and_sensors(hass):
 
     await hass.services.async_call(
         "switch", "turn_off", {"entity_id": enabled_entity_id}, blocking=True)
+    assert clients[0].property_reads == [(11, 1)]
     assert clients[0].writes[-1] == (
         11, 1, "1,81000,,31,6e70b659,;")
     assert hass.states.get(enabled_entity_id).state == "off"
 
+    clients[0].fail_property_read_once = True
     await hass.services.async_call(
         "switch", "turn_on", {"entity_id": snooze_entity_id}, blocking=True)
     assert clients[0].writes[-1] == (
@@ -873,6 +886,17 @@ async def test_partial_refresh_after_alarm_toggle_preserves_all_alarms(hass):
                 self.omit_alarms_once = False
                 return {(3, 7): self.properties[(3, 7)]}
             return dict(self.properties)
+
+        async def async_get_property(self, siid, piid):
+            if self.stale_after_failed_verification is not None:
+                value = self.stale_after_failed_verification
+                self.stale_after_failed_verification = None
+                return value
+            if self.stale_alarm_value_once is not None:
+                value = self.stale_alarm_value_once
+                self.stale_alarm_value_once = None
+                return value
+            return self.properties[(siid, piid)]
 
         async def async_set_property(self, siid, piid, value):
             await asyncio.sleep(0)
@@ -1081,6 +1105,9 @@ async def test_json_alarm_protocol_is_preserved_on_toggle(hass):
         async def async_get_properties(self):
             return dict(self.properties)
 
+        async def async_get_property(self, siid, piid):
+            return self.properties[(siid, piid)]
+
         async def async_set_property(self, siid, piid, value):
             self.writes.append((siid, piid, value))
             self.properties[(siid, piid)] = value
@@ -1141,6 +1168,9 @@ async def test_malformed_alarm_list_is_never_overwritten(hass):
 
         async def async_get_properties(self):
             return dict(self.properties)
+
+        async def async_get_property(self, siid, piid):
+            return self.properties[(siid, piid)]
 
         async def async_set_property(self, siid, piid, value):
             self.writes.append((siid, piid, value))

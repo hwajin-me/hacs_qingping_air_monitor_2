@@ -84,6 +84,37 @@ async def test_client_ignores_success_responses_without_values(
     assert values[CGS2_PROP_ALARMS] == ""
 
 
+async def test_client_reads_one_property_without_requesting_full_snapshot(
+    hass, fake_device
+):
+    client = QingpingLocalClient(hass, "192.168.1.10", "0" * 32)
+
+    value = await client.async_get_property(*CGS2_PROP_ALARMS)
+
+    method, params = client._device.commands[0]
+    assert method == "get_properties"
+    assert params == [{"did": "miot", "siid": 11, "piid": 1}]
+    assert value == ""
+
+
+async def test_client_retries_one_transient_undecodable_read(hass, fake_device):
+    client = QingpingLocalClient(hass, "192.168.1.10", "0" * 32)
+    original_send = client._device.send
+    calls = 0
+
+    def flaky_send(method, params):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise TypeError("byte indices must be integers or slices, not str")
+        return original_send(method, params)
+
+    client._device.send = flaky_send
+
+    assert await client.async_get_property(*CGS2_PROP_ALARMS) == ""
+    assert calls == 2
+
+
 async def test_client_rejects_other_models(hass, fake_device):
     client = QingpingLocalClient(hass, "192.168.1.10", "0" * 32)
     client._device.info_result.model = "other.device"

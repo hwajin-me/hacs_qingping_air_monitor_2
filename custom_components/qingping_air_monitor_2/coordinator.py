@@ -231,18 +231,32 @@ class QingpingCoordinator(DataUpdateCoordinator[dict[tuple[int, int], Any]]):
     ) -> None:
         """Atomically update the current alarm list."""
         async with self._alarm_update_lock:
+            live_read = True
             try:
-                values = await self.client.async_get_properties()
-            except DeviceException as err:
-                raise UpdateFailed(
-                    f"Unable to read current alarms from {self.client.host}: {err}"
-                ) from err
-            self._apply_write_refresh_guards(values)
-            if CGS2_PROP_ALARMS not in values:
-                raise UpdateFailed(
-                    "Current alarm list was omitted from the device response"
+                raw_value = await self.client.async_get_property(
+                    *CGS2_PROP_ALARMS
                 )
-            raw_value = values[CGS2_PROP_ALARMS]
+            except DeviceException as err:
+                cached_value = (self.data or {}).get(
+                    CGS2_PROP_ALARMS, _UNSET
+                )
+                if cached_value is _UNSET:
+                    raise UpdateFailed(
+                        "Unable to read current alarms from "
+                        f"{self.client.host}: {err}"
+                    ) from err
+                live_read = False
+                raw_value = cached_value
+                _LOGGER.warning(
+                    "Unable to refresh alarms from %s before a write: %s; "
+                    "using the last validated coordinator value",
+                    self.client.host,
+                    err,
+                )
+            if live_read:
+                values = {CGS2_PROP_ALARMS: raw_value}
+                self._apply_write_refresh_guards(values)
+                raw_value = values[CGS2_PROP_ALARMS]
             try:
                 alarms = parse_cgs2_alarms(raw_value, strict=True)
             except ValueError as err:
